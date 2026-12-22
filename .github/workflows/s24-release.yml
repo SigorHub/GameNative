@@ -6,6 +6,10 @@ on:
       version:
         description: "Version, for example 0.1.0"
         required: true
+      compile_only:
+        description: "Only check that the code builds. No signing, no release."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,6 +30,7 @@ jobs:
     steps:
       # Fail in seconds, not after a full build.
       - name: Check inputs and secrets
+        if: ${{ !inputs.compile_only }}
         env:
           KEYSTORE: ${{ secrets.KEYSTORE }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -64,7 +69,6 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
 
@@ -78,6 +82,7 @@ jobs:
           ./gradlew --stop
 
       - name: Build signed APK
+        if: ${{ !inputs.compile_only }}
         env:
           KEYSTORE: ${{ secrets.KEYSTORE }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -95,6 +100,7 @@ jobs:
           unzip -p "$RUNNER_TEMP/out.apks" universal.apk > "s24-launcher-$S24_VERSION_NAME.apk"
 
       - name: Verify package and signature
+        if: ${{ !inputs.compile_only }}
         env:
           EXPECTED: ${{ vars.S24_CERT_SHA256 }}
         run: |
@@ -110,6 +116,7 @@ jobs:
           grep -q "^targetSdkVersion:'28'" badging.txt
 
       - name: Publish release
+        if: ${{ !inputs.compile_only }}
         run: |
           APK="s24-launcher-$S24_VERSION_NAME.apk"
           sha256sum "$APK" > SHA256SUMS
