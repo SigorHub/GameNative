@@ -75,9 +75,6 @@ import app.gamenative.s24.display.DisplayAutoConfig
 import app.gamenative.s24.display.DisplayScaleMode
 import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenu
-import app.gamenative.s24.display.DisplayAutoConfig
-import app.gamenative.s24.display.DisplayScaleMode
-import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenuAction
 import app.gamenative.ui.data.PerformanceHudConfig
 import app.gamenative.ui.enums.Orientation
