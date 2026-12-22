@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.system.Os;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -15,6 +16,7 @@ import android.widget.Toast;
 
 import app.gamenative.s24.display.DisplayAutoConfig;
 import app.gamenative.s24.display.DisplayScaleMode;
+import app.gamenative.s24.locale.SfntNames;
 import app.gamenative.s24.runner.NativeRunnerOverlay;
 import app.gamenative.s24.runner.SmartRunnerRouter;
 import app.gamenative.utils.ContainerUtils;
@@ -89,6 +91,14 @@ public class MainActivity extends SDLActivity {
 
         // Config file MUST exist before SDLActivity.onCreate loads native libraries and starts SDL thread.
         CONFIG_PATH = writeConfig(initialMode);
+        captureNativeOutput();
+        try {
+            // A game folder with Korean (non-ASCII) letters: after mkxp-z switches Ruby to UTF-8, every require converts the path,
+            // which requires this converter, which converts the path... until the stack overflows. Load it before the switch.
+            Os.setenv("RUBYOPT", "-renc/trans/single_byte", true);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not set RUBYOPT", e);
+        }
 
         super.onCreate(savedInstanceState);
         if (mBrokenLibraries || mLayout == null) {
@@ -127,7 +137,8 @@ public class MainActivity extends SDLActivity {
             () -> {
                 finish();
                 return kotlin.Unit.INSTANCE;
-            }
+            },
+            rgssVersion == 1 ? com.winlator.inputcontrols.Binding.KEY_C : com.winlator.inputcontrols.Binding.KEY_Z
         );
 
         overlay.applyImmersiveAndRefreshRate();
@@ -155,18 +166,22 @@ public class MainActivity extends SDLActivity {
             cfg.put("vsync", true);
             cfg.put("frameSkip", false);
             cfg.put("enableBlitting", true);
-            cfg.put("useScriptNames", true);
+            // Otherwise mkxp-z draws at the size of a PC window, in the bottom left corner of the surface.
+            cfg.put("fullscreen", true);
             cfg.put("anyAltToggleFS", false);
             cfg.put("allowSymlinks", true);
 
-            if (win32Shim.isFile()) {
-                JSONArray preload = new JSONArray();
-                preload.put(win32Shim.getAbsolutePath());
-                cfg.put("preloadScript", preload);
-            }
+            File fontPatch = new File(confDir, "y91_fonts.rb");
+            copyAssetIfExists("mkxpz/patches/y91_fonts.rb", fontPatch);
+
+            JSONArray preload = new JSONArray();
+            if (win32Shim.isFile()) preload.put(win32Shim.getAbsolutePath());
+            if (fontPatch.isFile()) preload.put(fontPatch.getAbsolutePath());
+            if (preload.length() > 0) cfg.put("preloadScript", preload);
 
             // Korean / Japanese system font substitution so CJK RPG Maker text never shows boxes
-            String cjkFont = findSystemCjkFont();
+            File fontRoot = new File(confDir, "system");
+            String cjkFont = linkSystemCjkFont(fontRoot);
             if (cjkFont != null) {
                 JSONArray fontSub = new JSONArray();
                 String[] winFonts = {
@@ -187,6 +202,7 @@ public class MainActivity extends SDLActivity {
             if (new File(rtpDir, "Graphics").isDirectory()) {
                 rtp.put(rtpDir.getAbsolutePath());
             }
+            if (cjkFont != null) rtp.put(fontRoot.getAbsolutePath());
             if (rtp.length() > 0) {
                 cfg.put("RTP", rtp);
             }
@@ -202,16 +218,42 @@ public class MainActivity extends SDLActivity {
         }
     }
 
-    private String findSystemCjkFont() {
+    /** Ruby reports script errors and crashes on stdout/stderr, which Android throws away: keep the last run. */
+    private void captureNativeOutput() {
+        try (FileOutputStream out = new FileOutputStream(new File(getCacheDir(), "y91_mkxpz/last_run.log"))) {
+            Os.dup2(out.getFD(), 1);
+            Os.dup2(out.getFD(), 2);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not capture native output", e);
+        }
+    }
+
+    /**
+     * mkxp-z finds fonts by family name among the files in "Fonts" of the game and of its RTP folders, so the phone's
+     * font is linked into such a folder. Returns its family name, also handed to y91_fonts.rb.
+     */
+    private String linkSystemCjkFont(File root) {
         String[] candidates = {
             "/system/fonts/NotoSansCJK-Regular.ttc",
             "/system/fonts/NotoSerifCJK-Regular.ttc",
             "/system/fonts/SamsungKorean-Regular.ttf",
-            "/system/fonts/DroidSansFallback.ttf",
-            "/system/fonts/Roboto-Regular.ttf"
+            "/system/fonts/DroidSansFallback.ttf"
         };
         for (String c : candidates) {
-            if (new File(c).isFile()) return c;
+            try {
+                File font = new File(c);
+                if (!font.isFile()) continue;
+                String family = SfntNames.INSTANCE.families(font).get(0);
+                if (family == null) continue;
+                File link = new File(root, "Fonts/y91-system.ttf");
+                link.getParentFile().mkdirs();
+                link.delete();
+                Os.symlink(c, link.getAbsolutePath());
+                Os.setenv("Y91_FONT", family, true);
+                return family;
+            } catch (Exception e) {
+                Log.w(TAG, "Could not use font " + c, e);
+            }
         }
         return null;
     }

@@ -146,10 +146,46 @@ object IndexHtmlRewriter {
     // [Y91] Unified live Fit / Fill / Stretch scaling hook for MV/MZ and all HTML5 canvas games.
     private val displayModeScript = """
         <script>(function(){
+          // RPG Maker MV/MZ는 캔버스 위치와 배율로 터치 좌표를 계산한다. object-fit으로 늘리면 그림과 좌표가 어긋나
+          // 누른 곳이 아닌 데로 이동하므로, 캔버스를 실제 그림 크기로 놓고 좌표 계산도 그 위치에 맞춘다.
+          window.__gnRpgMakerRect = function(mode, gw, gh, vw, vh){
+            if (mode === 'stretch') return {x:0, y:0, w:vw, h:vh};
+            var s = mode === 'fill' ? Math.max(vw / gw, vh / gh) : Math.min(vw / gw, vh / gh);
+            return {x:(vw - gw * s) / 2, y:(vh - gh * s) / 2, w:gw * s, h:gh * s};
+          };
+          window.__gnLayoutRpgMaker = function(mode){
+            var g = window.Graphics;
+            if (!g || typeof g.pageToCanvasX !== 'function') return false;
+            var gw = g._width || g.width, gh = g._height || g.height;
+            if (!(gw > 0 && gh > 0)) return false;
+            var r = window.__gnRpgMakerRect(mode, gw, gh, window.innerWidth, window.innerHeight);
+            window.__gnGameRect = r;
+            if (!g.__gnPatched) {
+              g.__gnPatched = true;
+              g.pageToCanvasX = function(x){ var q = window.__gnGameRect; return Math.round((x - q.x) * (this._width || this.width) / q.w); };
+              g.pageToCanvasY = function(y){ var q = window.__gnGameRect; return Math.round((y - q.y) * (this._height || this.height) / q.h); };
+              window.addEventListener('resize', function(){ setTimeout(window.__gnApplyDisplayMode, 0); });
+            }
+            var id = '__gnY91ScaleStyle', st = document.getElementById(id);
+            if (!st) { st = document.createElement('style'); st.id = id; (document.head || document.documentElement).appendChild(st); }
+            st.textContent = 'html,body{margin:0!important;padding:0!important;width:100%!important;height:100%!important;background:#000!important;}' +
+              'html body>canvas,html body>video{position:fixed!important;inset:auto!important;top:' + r.y + 'px!important;left:' + r.x + 'px!important;width:' + r.w +
+              'px!important;height:' + r.h + 'px!important;margin:0!important;object-fit:fill!important;transform:none!important;}';
+            return true;
+          };
+          // 게임 해상도는 플러그인이 시작 뒤에 바꾸기도 한다. 바뀐 때에만 다시 맞춘다.
+          var lastSize = '';
+          setInterval(function(){
+            var g = window.Graphics;
+            if (!g || typeof g.pageToCanvasX !== 'function') return;
+            var size = [g._width || g.width, g._height || g.height, window.innerWidth, window.innerHeight].join();
+            if (size !== lastSize) { lastSize = size; window.__gnApplyDisplayMode(); }
+          }, 500);
           window.__gnDisplayMode = window.__gnDisplayMode || 'fit';
           window.__gnApplyDisplayMode = function(){
             try {
               var mode = window.__gnDisplayMode || 'fit';
+              if (window.__gnLayoutRpgMaker && window.__gnLayoutRpgMaker(mode)) return;
               var st = document.getElementById('__gnY91ScaleStyle');
               if (!st) {
                 st = document.createElement('style');

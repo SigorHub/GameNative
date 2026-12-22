@@ -171,8 +171,8 @@ public class Container {
     private byte dinputMapperType = 1;  // 1=standard, 2=XInput mapper
     // Disable external mouse input
     private boolean disableMouseInput = false;
-    // Touchscreen mode (defaults on for XR builds)
-    private boolean touchscreenMode = app.gamenative.BuildConfig.XR_BUILD;
+    // [Y91] Direct touchscreen mouse enabled by default for intuitive phone tap-to-click
+    private boolean touchscreenMode = true;
     // Shooter mode
     private boolean shooterMode = true;
     // Serialised JSON gesture configuration (used when touchscreenMode is true)
@@ -212,7 +212,7 @@ public class Container {
     private boolean portraitMode = false;
     private boolean portraitBelowCutout = false;
 
-    private String containerVariant = DEFAULT_VARIANT;
+    private String containerVariant = DefaultVersion.VARIANT;
 
     private String basePrefix = "";
 
@@ -344,7 +344,10 @@ public class Container {
     }
 
     public static String defaultDisplayServer(boolean isAdreno, int sdkInt) {
-        return isAdreno && isGamescopeSupported(sdkInt) ? DISPLAY_SERVER_GAMESCOPE : DISPLAY_SERVER_X11;
+        // [Y91] Default to X11 (VulkanRenderer) so classic/windowed PC games automatically promote
+        // to 19.5:9 fullscreen with exact 1:1 touchscreen coordinate mapping. Users can still opt
+        // into Gamescope per-container in Advanced settings.
+        return DISPLAY_SERVER_X11;
     }
 
     public static boolean isX11Display(String containerVariant, String displayServer) {
@@ -1421,7 +1424,7 @@ public class Container {
         this.runtime = normalizeRuntime(runtime);
         // webview runtime <=> html5 variant; leaving webview reverts the variant to the default.
         if (RUNTIME_WEBVIEW.equals(this.runtime)) containerVariant = CONTAINER_VARIANT_HTML5;
-        else if (CONTAINER_VARIANT_HTML5.equals(containerVariant)) containerVariant = DEFAULT_VARIANT;
+        else if (CONTAINER_VARIANT_HTML5.equals(containerVariant)) containerVariant = DefaultVersion.VARIANT;
     }
 
     public boolean isPortraitMode() {

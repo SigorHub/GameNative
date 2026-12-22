@@ -4,58 +4,57 @@ import androidx.compose.ui.graphics.Color
 import com.alorma.compose.settings.ui.base.internal.SettingsTileColors
 import com.alorma.compose.settings.ui.base.internal.SettingsTileDefaults
 
-// Your custom color scheme
-val customBackground = Color(0xFF09090B)
-val customForeground = Color(0xFFFAFAFA)
-val customCard = Color(0xFF09090B)
-val customCardForeground = Color(0xFFFAFAFA)
-val customPrimary = Color(0xFFA21CAF)
-val customPrimaryForeground = Color(0xFFFAFAFA)
-val customSecondary = Color(0xFF27272A)
-val customSecondaryForeground = Color(0xFFFAFAFA)
-val customMuted = Color(0xFF27272A)
-val customMutedForeground = Color(0xFF94969C)
-val customAccent = Color(0xFF06B6D4)
-val customAccentForeground = Color(0xFFFAFAFA)
-val customDestructive = Color(0xFF7F1D1D)
+// [Y91] Approved Theme A: Obsidian × Ice Blue unified across Material3 & dialogs
+val customBackground = Color(0xFF0B0E14)
+val customForeground = Color(0xFFF1F5F9)
+val customCard = Color(0xFF141923)
+val customCardForeground = Color(0xFFF1F5F9)
+val customPrimary = Color(0xFF38BDF8)
+val customPrimaryForeground = Color(0xFF06131F)
+val customSecondary = Color(0xFF1C2433)
+val customSecondaryForeground = Color(0xFFF1F5F9)
+val customMuted = Color(0xFF1C2433)
+val customMutedForeground = Color(0xFF94A3B8)
+val customAccent = Color(0xFF38BDF8)
+val customAccentForeground = Color(0xFF06131F)
+val customDestructive = Color(0xFF991B1B)
 
-val pluviaSeedColor = Color(0x284561FF)
+val pluviaSeedColor = Color(0xFF38BDF8)
 
 /**
- * Raw color primitives for the Pluvia app.
- * These are the base colors used to construct theme palettes.
+ * Raw color primitives for Y91 (Theme A: Obsidian × Ice Blue).
  */
 
 // Brand
-val PluviaPrimary = Color(0xFFA21CAF)
-val PluviaSeed = Color(0x284561FF)
+val PluviaPrimary = Color(0xFF38BDF8)
+val PluviaSeed = Color(0xFF38BDF8)
 
 // Backgrounds
-val PluviaBackground = Color(0xFF09090B)
-val PluviaSurface = Color(0xFF12121A)
-val PluviaSurfaceElevated = Color(0xFF1A1A24)
-val PluviaCard = Color(0xFF09090B)
+val PluviaBackground = Color(0xFF0B0E14)
+val PluviaSurface = Color(0xFF141923)
+val PluviaSurfaceElevated = Color(0xFF1C2433)
+val PluviaCard = Color(0xFF141923)
 
 // Foregrounds
-val PluviaForeground = Color(0xFFFAFAFA)
-val PluviaForegroundMuted = Color(0xFF94969C)
+val PluviaForeground = Color(0xFFF1F5F9)
+val PluviaForegroundMuted = Color(0xFF94A3B8)
 
 // Secondary
-val PluviaSecondary = Color(0xFF27272A)
+val PluviaSecondary = Color(0xFF1C2433)
 
 // Accents
-val PluviaCyan = Color(0xFF00D4FF)
-val PluviaPurple = Color(0xFF8B5CF6)
-val PluviaPink = Color(0xFFEC4899)
+val PluviaCyan = Color(0xFF38BDF8)
+val PluviaPurple = Color(0xFF60A5FA)
+val PluviaPink = Color(0xFF7DD3FC)
 
 // Semantic
-val PluviaSuccess = Color(0xFF10B981)
-val PluviaWarning = Color(0xFFF59E0B)
-val PluviaDanger = Color(0xFFEF4444)
-val PluviaDestructive = Color(0xFF7F1D1D)
+val PluviaSuccess = Color(0xFF34D399)
+val PluviaWarning = Color(0xFFFBBF24)
+val PluviaDanger = Color(0xFFF87171)
+val PluviaDestructive = Color(0xFF991B1B)
 
 // Border
-val PluviaBorder = Color(0xFF3A3A4A)
+val PluviaBorder = Color(0xFF263245)
 
 // Status - Installed/Download states
 val StatusInstalled = Color(0xFF4CAF50)

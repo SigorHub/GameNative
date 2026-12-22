@@ -986,20 +986,22 @@ fun PluviaMain(
         }
     }
 
+    // [Y91] Always keep bottom navigation bar & status bar visible before game launch;
+    // hide them only while a game (XServer / WebView / BootingSplash) is actively running.
+    LaunchedEffect(state.currentScreen, state.showBootingSplash) {
+        val isInGame = state.currentScreen == PluviaScreen.XServer ||
+            state.currentScreen == PluviaScreen.WebView ||
+            state.showBootingSplash
+        PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(!isInGame))
+    }
+
     // TODO merge to VM?
     LaunchedEffect(state.currentScreen) {
         // do the following each time we navigate to a new screen
         if (state.resettedScreen != state.currentScreen) {
             viewModel.setScreen()
-            // Log.d("PluviaMain", "Screen changed to $currentScreen, resetting some values")
-            // TODO: remove this if statement once XServerScreen orientation change bug is fixed
-            if (state.currentScreen != PluviaScreen.XServer) {
-                // Hide or show status bar based on if in game or not
-                val shouldShowStatusBar = !PrefManager.hideStatusBarWhenNotInGame
-                PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(shouldShowStatusBar))
-
-                // reset system ui visibility based on user preference
-                // TODO: add option for user to set
+            if (state.currentScreen != PluviaScreen.XServer && state.currentScreen != PluviaScreen.WebView) {
+                PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(!state.showBootingSplash))
                 // reset available orientations
                 PluviaApp.events.emit(AndroidEvent.SetAllowedOrientation(EnumSet.of(Orientation.UNSPECIFIED)))
             }
@@ -2576,6 +2578,8 @@ fun preLaunchApp(
     bootToContainer: Boolean = false,
 ) {
     if (retryCount == 0) UiSoundCues.launch()
+    setLoadingProgress(0.05f)
+    setLoadingMessage("게임 실행 준비 중...")
     setLoadingDialogVisible(true)
     // TODO: add a way to cancel
     // TODO: add fail conditions
@@ -2804,8 +2808,11 @@ fun preLaunchApp(
 
         // create container if it does not already exist
         // TODO: combine somehow with container creation in HomeLibraryAppScreen
+        setLoadingProgress(0.18f)
+        setLoadingMessage("게임 컨테이너 확인 · 준비 중...")
         val containerManager = ContainerManager(context)
         val container = try {
+            ContainerUtils.ensureContainerDefaults(context)
             if (useTemporaryOverride) {
                 ContainerUtils.getOrCreateContainerWithOverride(context, appId)
             } else {
@@ -2846,6 +2853,8 @@ fun preLaunchApp(
 
         // [Y91] Apply S24U 19.5:9 display auto-config to ALL games (Steam, Epic, Custom)
         // including already-installed containers, while preserving manual user overrides.
+        setLoadingProgress(0.35f)
+        setLoadingMessage("S24U 화면 · 성능 프리셋 적용 중...")
         if (!bootToContainer && !useTemporaryOverride) {
             runCatching {
                 app.gamenative.s24.display.DisplayAutoConfig.ensureApplied(context, appId, container)
@@ -2889,6 +2898,8 @@ fun preLaunchApp(
             return@launch
         }
 
+        setLoadingProgress(0.55f)
+        setLoadingMessage("실행 파일 · 런타임 구성 확인 중...")
         // When "Open container" is used we boot to desktop/file manager only — skip executable check
         if (!bootToContainer) {
             // Verify we have a launch executable for all platforms before proceeding (fail fast, avoid black screen)
@@ -2956,6 +2967,8 @@ fun preLaunchApp(
             return@launch
         }
 
+        setLoadingProgress(0.75f)
+        setLoadingMessage("실행 환경(Wine · 드라이버) 점검 중...")
         try {
             LaunchDependencies().ensureLaunchDependencies(
                 context = context,

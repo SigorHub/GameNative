@@ -10,6 +10,7 @@ import app.gamenative.s24.profile.PresetTable
 import app.gamenative.utils.ContainerUtils
 import com.winlator.container.Container
 import com.winlator.container.ContainerData
+import com.winlator.core.DefaultVersion
 import com.winlator.core.envvars.EnvVars
 import com.winlator.inputcontrols.InputControlsManager
 import org.junit.Assert.assertEquals
@@ -65,7 +66,7 @@ class PresetTest {
         assertEquals("cnc-ddraw", rm2k.dxwrapper)
         assertEquals("RPG_RT.exe", rm2k.executablePath)
         assertEquals("auto", rm2k.suspendPolicy)
-        assertFalse(rm2k.touchscreenMode)
+        assertTrue(rm2k.touchscreenMode)
         assertEquals(base.drives, rm2k.drives)
         assertEquals(Container.BIONIC, rm2k.containerVariant)
         assertEquals(30, PresetTable.of(Engine.UNITY).fpsCap)
@@ -94,5 +95,20 @@ class PresetTest {
         val elements = ControlProfileService.readProfileJson(context, applied).getJSONArray("elements")
         assertEquals(5, elements.length())
         assertEquals("KEY_Z", elements.getJSONObject(1).getJSONArray("bindings").getString(0))
+    }
+
+    @Test
+    fun leavingWebUsesTheVariantFoundOnTheDevice() {
+        val before = DefaultVersion.VARIANT
+        try {
+            DefaultVersion.VARIANT = Container.BIONIC
+            val web = ContainerData(containerVariant = Container.CONTAINER_VARIANT_HTML5)
+            assertEquals(Container.BIONIC, PresetTable.wine(web, Engine.MV, "Game.exe").containerVariant)
+            val broken = ContainerData(containerVariant = Container.GLIBC, wineVersion = "proton-11.0-2-arm64ec-13")
+            assertEquals(Container.BIONIC, PresetTable.wine(broken, Engine.MV, "Game.exe").containerVariant)
+            assertEquals("--disable-gpu", PresetTable.launchArgs(Engine.MV))
+        } finally {
+            DefaultVersion.VARIANT = before
+        }
     }
 }

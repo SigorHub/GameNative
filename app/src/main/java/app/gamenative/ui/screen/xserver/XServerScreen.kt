@@ -127,6 +127,8 @@ import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.s24.locale.FontSetup
 import app.gamenative.s24.profile.AutoProfile
+import app.gamenative.s24.profile.PresetTable
+import app.gamenative.s24.profile.RgssSetup
 import app.gamenative.s24.session.FpsPolicy
 import app.gamenative.powercontrol.metrics.SessionPerfSampler
 import app.gamenative.service.AchievementWatcher
@@ -146,6 +148,11 @@ import app.gamenative.ui.component.LsfgQuickMenuState
 import app.gamenative.ui.component.PerformanceQuickMenuState
 import app.gamenative.s24.display.DisplayAutoConfig
 import app.gamenative.s24.display.DisplayScaleMode
+import app.gamenative.s24.detect.Engine
+import app.gamenative.s24.input.PadLogic
+import app.gamenative.s24.input.PadMouse
+import app.gamenative.s24.input.PadPrefs
+import app.gamenative.s24.input.TouchPadHost
 import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenu
 import app.gamenative.ui.component.QuickMenuAction
@@ -682,6 +689,13 @@ fun XServerScreen(
             else PrefManager.allowedOrientation,
         ),
     )
+
+    // [Y91] 키보드로 하는 RPG는 게임기 배치 대신 터치를 가리지 않는 RPG 패드를 쓴다.
+    val usesRpgPad = remember(container) {
+        PadLogic.usesPad(Engine.fromName(container.getExtra(AutoProfile.EXTRA_ENGINE)))
+    }
+    val padPrefs = remember(appId) { PadPrefs(context, appId) }
+    var padEnabled by remember(appId) { mutableStateOf(padPrefs.enabled) }
 
     val xServerState = rememberSaveable(stateSaver = XServerState.Saver) {
         mutableStateOf(
@@ -3131,6 +3145,7 @@ fun XServerScreen(
                         // 3. Else if physical mouse/keyboard detected → hide
                         // 4. Else → show
                         val shouldShowControls = when {
+                            usesRpgPad -> false
                             container.isTouchscreenMode -> false
                             ui.hasPhysicalController -> false
                             ui.hasPhysicalKeyboard || ui.hasPhysicalMouse -> false
@@ -3345,6 +3360,22 @@ fun XServerScreen(
             if (!ui.showQuickMenu) showAdvancedQuickMenu = false
         }
 
+        if (usesRpgPad || ui.isTouchscreenModeActive) {
+            val padEngine = Engine.fromName(container.getExtra(AutoProfile.EXTRA_ENGINE))
+            TouchPadHost(
+                appId = appId,
+                visible = !PluviaApp.isBootingSplashShowing && (!usesRpgPad || padEnabled) && !ui.showQuickMenu && !ui.isEditMode && !ui.areControlsVisible && !ui.hasPhysicalController,
+                keyboardOnly = PadLogic.keyboardOnly(padEngine),
+                mouseGame = !usesRpgPad,
+                confirm = PadLogic.confirmKey(padEngine),
+                mouse = PadMouse(nativeLeft = false) { action, x, y, right ->
+                    if (!ui.isDisableMouseInput) PluviaApp.touchpadView?.sendMouse(action, x, y, right)
+                }.takeIf { ui.isTouchscreenModeActive },
+                onKey = { binding, down -> PluviaApp.inputControlsView?.handleInputEvent(binding, down) },
+                onMenu = { gameBack() },
+            )
+        }
+
         Y91InGameMenu(
             isVisible = ui.showQuickMenu && !showAdvancedQuickMenu,
             scaleMode = y91ScaleMode,
@@ -3374,8 +3405,15 @@ fun XServerScreen(
                     applyFpsLimiterTarget(fps)
                 }
             },
-            touchControlsVisible = ui.areControlsVisible,
-            onToggleTouchControls = { onQuickMenuItemSelected(QuickMenuAction.INPUT_CONTROLS) },
+            touchControlsVisible = if (usesRpgPad) padEnabled else ui.areControlsVisible,
+            onToggleTouchControls = {
+                if (usesRpgPad) {
+                    padEnabled = !padEnabled
+                    padPrefs.enabled = padEnabled
+                } else {
+                    onQuickMenuItemSelected(QuickMenuAction.INPUT_CONTROLS)
+                }
+            },
             hudEnabled = ui.isPerformanceHudEnabled,
             onToggleHud = { onQuickMenuItemSelected(QuickMenuAction.PERFORMANCE_HUD) },
             onOpenKeyboard = { onQuickMenuItemSelected(QuickMenuAction.KEYBOARD) },
@@ -4793,7 +4831,7 @@ private fun setupXEnvironment(
 
         var finalExecArgs: String
         if (execArgs.isNullOrEmpty()) {
-            finalExecArgs = container.execArgs
+            finalExecArgs = container.execArgs.ifBlank { PresetTable.launchArgs(Engine.fromName(container.getExtra(AutoProfile.EXTRA_ENGINE))) }
         } else {
             finalExecArgs = execArgs
             for (drive in Container.drivesIterator(container.drives)) {
@@ -6438,6 +6476,7 @@ private suspend fun setupWineSystemFiles(
     WineStartMenuCreator.create(context, container)
     WineUtils.createDosdevicesSymlinks(context, container)
     if (FontSetup.ensure(container)) containerDataChanged = true // [S24]
+    RgssSetup.ensure(container, AutoProfile.gameDir(container)) // [Y91]
 
     // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)

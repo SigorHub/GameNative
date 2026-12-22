@@ -120,7 +120,8 @@ public class EasyRpgPlayerActivity extends SDLActivity {
             () -> {
                 quitCleanly();
                 return kotlin.Unit.INSTANCE;
-            }
+            },
+            com.winlator.inputcontrols.Binding.KEY_Z
         );
 
         overlay.applyImmersiveAndRefreshRate();

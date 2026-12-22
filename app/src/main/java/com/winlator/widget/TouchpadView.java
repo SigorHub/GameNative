@@ -1646,6 +1646,18 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         xServer.injectPointerMove(x, y);
     }
 
+    /** [Y91] 화면 좌표의 터치를 기다림 없이 그 자리의 마우스 버튼으로 보낸다. */
+    public void sendMouse(int action, float rawX, float rawY, boolean right) {
+        int[] origin = new int[2];
+        getLocationOnScreen(origin);
+        float[] point = XForm.transformPoint(xform, rawX - origin[0], rawY - origin[1]);
+        String button = right ? TouchGestureConfig.ACTION_RIGHT_CLICK : TouchGestureConfig.ACTION_LEFT_CLICK;
+        if (action == MotionEvent.ACTION_DOWN) hasAbsoluteMousePosition = false;
+        if (action != MotionEvent.ACTION_UP) moveCursorTo((int) point[0], (int) point[1]);
+        if (action == MotionEvent.ACTION_DOWN) injectClick(button);
+        else if (action == MotionEvent.ACTION_UP) injectRelease(button);
+    }
+
     private boolean injectClick(String action) {
         if (action == null) return false;
         List<String> parts = TouchGestureConfig.actionParts(action);

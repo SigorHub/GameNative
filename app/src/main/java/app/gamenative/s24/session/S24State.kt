@@ -39,6 +39,12 @@ object S24State {
     fun setManualEngine(context: Context, appId: String, name: String?) =
         prefs(context).edit().putString("engine:$appId", name).apply()
 
+    /** 사용자가 직접 고른 실행 파일(게임 폴더 기준 경로). null이면 자동으로 정한다. */
+    fun pickedExe(context: Context, appId: String): String? = prefs(context).getString("exe:$appId", null)
+
+    fun setPickedExe(context: Context, appId: String, exe: String?) =
+        prefs(context).edit().putString("exe:$appId", exe).apply()
+
     /** 처음 한 번만 참을 돌려준다. */
     fun firstTime(context: Context, key: String): Boolean {
         if (prefs(context).getBoolean("once:$key", false)) return false

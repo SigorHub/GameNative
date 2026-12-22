@@ -14,11 +14,11 @@ class GamescopeInputSink(private val screenInfo: ScreenInfo) : XServer.InputEven
     override fun pointerMove(x: Int, y: Int) {
         val targetX = x.coerceIn(0, screenInfo.width - 1)
         val targetY = y.coerceIn(0, screenInfo.height - 1)
-        val dx = targetX - cursorX
-        val dy = targetY - cursorY
         cursorX = targetX
         cursorY = targetY
-        if (dx != 0 || dy != 0) GameNativeDrm.nativePointerMotion(dx, dy)
+        // [Y91] Use true absolute pointer injection so direct touchscreen taps land pixel-exact
+        // instead of drifting from a desynced relative (0,0) assumption.
+        GameNativeDrm.nativePointerAbsolute(targetX, targetY)
     }
 
     override fun pointerMoveDelta(dx: Int, dy: Int) {

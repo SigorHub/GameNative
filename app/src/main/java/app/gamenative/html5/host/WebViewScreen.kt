@@ -73,6 +73,9 @@ import app.gamenative.service.SteamService
 import app.gamenative.ui.component.PerformanceQuickMenuState
 import app.gamenative.s24.display.DisplayAutoConfig
 import app.gamenative.s24.display.DisplayScaleMode
+import app.gamenative.s24.input.PadPrefs
+import app.gamenative.s24.input.PadMouse
+import app.gamenative.s24.input.TouchPadHost
 import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenu
 import app.gamenative.ui.component.QuickMenuAction
@@ -237,7 +240,14 @@ fun WebViewScreen(
         }
         PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(false))
         PluviaApp.events.emit(
-            AndroidEvent.SetAllowedOrientation(EnumSet.allOf(Orientation::class.java)),
+            // [Y91] RPG Maker는 가로 게임이다. 폰을 기울였다고 세로로 돌면 게임이 손톱만 해지고 화면이 튄다.
+            AndroidEvent.SetAllowedOrientation(
+                if (container.engineProfile.contains("rmmv", ignoreCase = true)) {
+                    EnumSet.of(Orientation.LANDSCAPE, Orientation.REVERSE_LANDSCAPE)
+                } else {
+                    EnumSet.allOf(Orientation::class.java)
+                },
+            ),
         )
         // BEFORE the webview loads. engineProfile is passed in because the service's own disk load can race
         // and see it empty. sync failures are swallowed so loadUrl is never blocked.
@@ -525,6 +535,11 @@ fun WebViewScreen(
     var wasOverlayVisibleBeforeEdit by remember { mutableStateOf<Boolean?>(null) }
     val pickerScope = rememberCoroutineScope()
 
+    // [Y91] RPG Maker MV/MZ는 게임기 배치 대신 터치를 가리지 않는 RPG 패드를 쓴다.
+    val usesRpgPad = profile?.engine == EnginePackId.RMMV
+    val padPrefs = remember(appId) { PadPrefs(context, appId) }
+    var padEnabled by remember(appId) { mutableStateOf(padPrefs.enabled) }
+
     var isPerformanceHudEnabled by remember { mutableStateOf(PrefManager.showFps) }
     var performanceHudConfig by remember { mutableStateOf(PerformanceHudConfig.fromPrefs()) }
     val webViewFps = remember { mutableFloatStateOf(0f) }
@@ -552,8 +567,9 @@ fun WebViewScreen(
     LaunchedEffect(container.overlayVisible) {
         // View visibility must flip too: a hidden-controls ICV still paints a grey background over the WebView.
         PluviaApp.inputControlsView?.let { icv ->
-            icv.setShowTouchscreenControls(container.overlayVisible)
-            icv.visibility = if (container.overlayVisible) View.VISIBLE else View.GONE
+            val showOverlay = container.overlayVisible && !usesRpgPad
+            icv.setShowTouchscreenControls(showOverlay)
+            icv.visibility = if (showOverlay) View.VISIBLE else View.GONE
             Timber.tag("WebViewScreen").d("ICV visibility set: %s", if (container.overlayVisible) "VISIBLE" else "GONE")
             icv.invalidate()
         }
@@ -937,8 +953,8 @@ fun WebViewScreen(
                     }
                     // View visibility must match overlayVisible or ICV paints grey over the WebView.
                     setOverlayOpacity(container.overlayOpacity)
-                    setShowTouchscreenControls(container.overlayVisible)
-                    visibility = if (container.overlayVisible) View.VISIBLE else View.GONE
+                    setShowTouchscreenControls(container.overlayVisible && !usesRpgPad)
+                    visibility = if (container.overlayVisible && !usesRpgPad) View.VISIBLE else View.GONE
                 }.also { icv ->
                     PluviaApp.inputControlsView = icv
                 }
@@ -952,6 +968,20 @@ fun WebViewScreen(
                 fpsProvider = { webViewFps.floatValue },
                 hostWidth = hudHostWidth,
                 hostHeight = hudHostHeight,
+            )
+        }
+
+        if (usesRpgPad) {
+            TouchPadHost(
+                appId = appId,
+                visible = saveSyncInboundComplete && padEnabled && !anyMenuUiOpen &&
+                    !(manualResumeMode && PluviaApp.isOverlayPaused),
+                mouse = PadMouse(nativeLeft = true) { action, x, y, right ->
+                    val origin = IntArray(2).also(webView::getLocationOnScreen)
+                    html5InputSynthesizer.onPointer(action, (x - origin[0]) / webView.width.coerceAtLeast(1), (y - origin[1]) / webView.height.coerceAtLeast(1), right)
+                },
+                onKey = { binding, down -> html5InputController.dispatchBinding(binding, down) },
+                onMenu = { showQuickMenu = true },
             )
         }
 
@@ -982,8 +1012,13 @@ fun WebViewScreen(
             fpsLimiterEnabled = false,
             fpsTarget = 60,
             onFpsSelect = {},
-            touchControlsVisible = container.overlayVisible,
-            onToggleTouchControls = {
+            touchControlsVisible = if (usesRpgPad) padEnabled else container.overlayVisible,
+            onToggleTouchControls = toggle@{
+                if (usesRpgPad) {
+                    padEnabled = !padEnabled
+                    padPrefs.enabled = padEnabled
+                    return@toggle
+                }
                 val nextVisible = !container.overlayVisible
                 container = container.copy(overlayVisible = nextVisible)
                 persistContainer(container, "overlayVisible persist failed")
@@ -1096,7 +1131,7 @@ fun WebViewScreen(
                 onDone = {
                     PluviaApp.inputControlsView?.profile?.save()
                     PluviaApp.inputControlsView?.setEditMode(false)
-                    val priorVisible = wasOverlayVisibleBeforeEdit ?: container.overlayVisible
+                    val priorVisible = (wasOverlayVisibleBeforeEdit ?: container.overlayVisible) && !usesRpgPad
                     PluviaApp.inputControlsView?.let { icv ->
                         icv.setShowTouchscreenControls(priorVisible)
                         icv.visibility = if (priorVisible) View.VISIBLE else View.GONE

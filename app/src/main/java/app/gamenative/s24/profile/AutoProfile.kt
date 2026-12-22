@@ -10,6 +10,8 @@ import app.gamenative.s24.detect.EngineDetector
 import app.gamenative.s24.detect.ExeChoice
 import app.gamenative.s24.detect.ExeSelector
 import app.gamenative.s24.detect.GameRoot
+import app.gamenative.s24.detect.SelfExtractor
+import app.gamenative.s24.input.PadLogic
 import app.gamenative.s24.input.TouchPresets
 import app.gamenative.s24.runner.RunnerKind
 import app.gamenative.s24.runner.SmartRunnerRouter
@@ -33,7 +35,7 @@ object AutoProfile {
     const val ROUTE_MKXPZ = "MKXPZ"
     const val ROUTE_WINE = "WINE"
 
-    private const val PROFILE_VERSION = "1"
+    private const val PROFILE_VERSION = "2"
     private const val TAG = "S24AutoProfile"
 
     sealed interface Result {
@@ -63,18 +65,26 @@ object AutoProfile {
         val wineRequested = S24State.isWineRequested(context, appId)
         // 이미 적용한 게임은 사용자가 바꾼 설정을 덮어쓰지 않도록 건너뛴다.
         val applied = existing?.getExtra(EXTRA_PROFILE_VERSION).orEmpty().isNotEmpty()
-        if (applied && !wineRequested) return Result.AlreadyApplied
+        val gameFolder = CustomGameScanner.getFolderPathFromAppId(appId)?.let(::File)
+        val unpacked = applied && gameFolder != null && S24State.pickedExe(context, appId) == null &&
+            isUnpackedArchive(existing, gameFolder)
+        if (applied && !wineRequested && !unpacked) {
+            migrate(context, appId, existing!!)
+            return Result.AlreadyApplied
+        }
 
-        val folder = CustomGameScanner.getFolderPathFromAppId(appId)?.let(::File)?.takeIf { it.listFiles() != null }
+        val folder = gameFolder?.takeIf { it.listFiles() != null }
             ?: return Result.Failed("게임 폴더를 읽을 수 없습니다. 폴더 위치와 저장소 권한을 확인해 주세요. (E-01)")
 
-        val root = GameRoot.resolve(folder)
+        // 직접 고른 파일이 있으면 그 파일이 있는 폴더를 게임 폴더로 본다.
+        val picked = S24State.pickedExe(context, appId)?.takeIf { File(folder, it).isFile }
+        val root = picked?.let { File(folder, it).parentFile } ?: GameRoot.resolve(folder)
         val detection = Engine.fromName(S24State.manualEngine(context, appId))?.let { Detection(it, "직접 지정") }
             ?: EngineDetector.detect(root)
         Timber.tag(TAG).i("engine=%s evidence=%s", detection.engine, detection.evidence)
 
         return try {
-            configure(context, appId, folder, root, detection, existing, wineRequested, pickExe)
+            configure(context, appId, folder, root, detection, existing, picked, wineRequested, pickExe)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -84,6 +94,30 @@ object AutoProfile {
         }
     }
 
+    /** 버전 1로 맞춘 RPG 게임에 새 기본값(터치 우선, RGSS는 Box64)만 한 번 옮긴다. 다른 설정은 그대로 둔다. */
+    private suspend fun migrate(context: Context, appId: String, container: Container) {
+        if (container.getExtra(EXTRA_PROFILE_VERSION) != "1") return
+        val engine = Engine.fromName(container.getExtra(EXTRA_ENGINE))
+        if (engine != null && !engine.isWeb && PadLogic.usesPad(engine)) {
+            val preset = PresetTable.of(engine)
+            val data = ContainerUtils.toContainerData(container)
+                .let { if (it.screenSize == "640x480") it.copy(screenSize = preset.screenSize) else it }
+                .copy(emulator = preset.emulator, touchscreenMode = preset.touchscreenMode)
+            if (!ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")) return
+        }
+        ContainerUtils.getContainer(context, appId).apply {
+            putExtra(EXTRA_PROFILE_VERSION, PROFILE_VERSION)
+            saveData()
+        }
+    }
+
+    /** 직접 추가한 게임의 실행 파일이 있는 폴더. */
+    fun gameDir(container: Container): File? {
+        val folder = CustomGameScanner.getFolderPathFromAppId(container.id)?.let(::File) ?: return null
+        val exe = container.executablePath.replace('\\', '/')
+        return File(folder, exe).parentFile?.takeIf { exe.isNotEmpty() && it.isDirectory } ?: folder
+    }
+
     private suspend fun configure(
         context: Context,
         appId: String,
@@ -91,14 +125,14 @@ object AutoProfile {
         root: File,
         detection: Detection,
         existing: Container?,
+        picked: String?,
         wineRequested: Boolean,
         pickExe: suspend (List<String>) -> String?,
     ): Result {
         val engine = detection.engine
         val prefix = if (root == folder) "" else "${root.name}/"
-        val choice = keepExisting(existing, folder)?.let(ExeChoice::Chosen)
-            ?: ExeSelector.select(engine, CustomGameScanner.findAllValidExeFiles(root), JavaFileDirectoryRef(root))
-                .withPrefix(prefix)
+        val choice = (picked ?: keepExisting(existing, folder))?.let(ExeChoice::Chosen)
+            ?: ExeSelector.select(engine, gameExes(root), JavaFileDirectoryRef(root)).withPrefix(prefix)
 
         val container by lazy { ContainerUtils.getOrCreateContainer(context, appId) }
         val decision = SmartRunnerRouter.decideFor(context, appId, root, detection)
@@ -137,6 +171,9 @@ object AutoProfile {
         }
         finish(context, appId, detection, ROUTE_WINE, decision.reason)
         S24State.clearWineRequest(context, appId)
+        if (SelfExtractor.isArchive(File(folder, exe.replace('\\', '/')))) {
+            return Result.Applied("압축 풀기 파일입니다. 다 풀리고 창이 닫히면 한 번 더 실행해 주세요. 그때부터 게임이 켜집니다.")
+        }
         return Result.Applied(message(engine, detection.needsRtp, root))
     }
 
@@ -162,7 +199,23 @@ object AutoProfile {
         if (ContainerUtils.isAbsoluteWindowsPath(path)) return path
         // 앱이 자동으로 채운 값일 수 있으므로 게임 실행 파일이 아닌 것은 다시 고른다.
         val selectable = ExeSelector.select(Engine.OTHER, listOf(path.replace('\\', '/')), NO_FILES) is ExeChoice.Chosen
-        return path.takeIf { selectable && File(folder, path.replace('\\', '/')).isFile }
+        val file = File(folder, path.replace('\\', '/'))
+        if (!selectable || !file.isFile) return null
+        // 압축 풀기 파일은 게임이 풀려 있으면 버린다.
+        return path.takeUnless { SelfExtractor.isArchive(file) && gameExes(GameRoot.resolve(folder)).any { it != path } }
+    }
+
+    /** 압축 풀기 파일은 다른 실행 파일이 하나도 없을 때만 후보로 남긴다. */
+    internal fun gameExes(root: File): List<String> {
+        val all = CustomGameScanner.findAllValidExeFiles(root)
+        return all.filterNot { SelfExtractor.isArchive(File(root, it)) }.ifEmpty { all }
+    }
+
+    /** 지난번에는 압축 풀기 파일을 실행했고, 이제 진짜 게임이 풀려 있다. */
+    private fun isUnpackedArchive(existing: Container?, folder: File): Boolean {
+        val path = existing?.executablePath?.replace('\\', '/')?.takeIf { it.isNotEmpty() } ?: return false
+        if (!SelfExtractor.isArchive(File(folder, path))) return false
+        return gameExes(GameRoot.resolve(folder)).any { it != path && !ExeSelector.isHelper(it) }
     }
 
     private fun ExeChoice.withPrefix(prefix: String): ExeChoice = when (this) {

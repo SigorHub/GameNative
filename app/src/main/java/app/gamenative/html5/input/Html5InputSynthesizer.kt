@@ -1,5 +1,6 @@
 package app.gamenative.html5.input
 
+import android.view.MotionEvent
 import androidx.annotation.VisibleForTesting
 import com.winlator.inputcontrols.Binding
 import org.json.JSONObject
@@ -75,6 +76,22 @@ class Html5InputSynthesizer(
         cursorX = newX
         cursorY = newY
         bridge.enqueue(eventJson("type" to "cursormove", "x" to newX.toInt(), "y" to newY.toInt()))
+    }
+
+    /** [Y91] 터치한 자리의 마우스 버튼. [fx], [fy]는 화면에 대한 비율이고 페이지가 자기 크기에 맞춰 푼다. */
+    fun onPointer(action: Int, fx: Float, fy: Float, right: Boolean) {
+        val button = if (right) 2 else 0
+        fun emit(type: String) = bridge.enqueue(
+            eventJson("type" to type, "button" to button, "fx" to fx.toDouble(), "fy" to fy.toDouble(), "held" to (action != MotionEvent.ACTION_UP)),
+        )
+        when (action) {
+            MotionEvent.ACTION_DOWN -> emit("mousedown")
+            MotionEvent.ACTION_MOVE -> emit("mousemove")
+            MotionEvent.ACTION_UP -> {
+                emit("mouseup")
+                emit(if (right) "contextmenu" else "click")
+            }
+        }
     }
 
     fun updateViewport(width: Int, height: Int) {

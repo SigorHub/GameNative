@@ -69,7 +69,17 @@ object ContainerUtils {
             WRAPPER_ADRENO_A12,
         )
 
+    @Volatile
+    private var defaultsInitialized = false
+
+    fun ensureContainerDefaults(context: Context) {
+        if (!defaultsInitialized) {
+            setContainerDefaults(context)
+        }
+    }
+
     fun setContainerDefaults(context: Context) {
+        defaultsInitialized = true
         // Override default driver and DXVK version based on Turnip capability
         if (GPUInformation.isTurnipCapable(context)) {
             DefaultVersion.VARIANT = Container.BIONIC

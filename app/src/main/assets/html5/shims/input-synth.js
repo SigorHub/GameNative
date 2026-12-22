@@ -29,6 +29,8 @@
         if (!spec || !spec.type) return;
         if (typeof spec.x === 'number') cursorX = spec.x;
         if (typeof spec.y === 'number') cursorY = spec.y;
+        if (typeof spec.fx === 'number') cursorX = spec.fx * window.innerWidth;
+        if (typeof spec.fy === 'number') cursorY = spec.fy * window.innerHeight;
         switch (spec.type) {
             case 'keydown':
             case 'keyup':
@@ -36,6 +38,8 @@
             case 'mousedown':
             case 'mouseup':
             case 'click':
+            case 'mousemove':
+            case 'contextmenu':
                 dispatchMouseEvent(spec); break;
             case 'cursormove':
                 break;
@@ -95,7 +99,7 @@
             clientX: cursorX, clientY: cursorY,
             screenX: cursorX, screenY: cursorY,
             button: btn,
-            buttons: (spec.type === 'mousedown') ? (1 << btn) : 0
+            buttons: (spec.type === 'mousedown' || (spec.type === 'mousemove' && spec.held)) ? (btn === 2 ? 2 : btn === 1 ? 4 : 1) : 0
         };
         var ev;
         try { ev = new MouseEvent(spec.type, init); } catch (e) { return; }

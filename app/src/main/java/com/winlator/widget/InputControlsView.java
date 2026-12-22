@@ -542,11 +542,13 @@ public class InputControlsView extends View {
     }
 
     public int getPrimaryColor() {
-        return Color.argb((int)(overlayOpacity * 255), 255, 255, 255);
+        // [Y91] Crisp Ice-White / Obsidian-friendly opacity for optional virtual controls
+        return Color.argb((int)(overlayOpacity * 215), 226, 232, 240);
     }
 
     public int getSecondaryColor() {
-        return Color.argb((int)(overlayOpacity * 255), 2, 119, 189);
+        // [Y91] Theme A Ice Blue (#38BDF8) active press highlight
+        return Color.argb((int)(overlayOpacity * 245), 56, 189, 248);
     }
 
     private synchronized ControlElement intersectElement(float x, float y) {

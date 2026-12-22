@@ -439,7 +439,7 @@ object PrefManager {
 
     private val CONTAINER_VARIANT = stringPreferencesKey("container_variant")
     var containerVariant: String
-        get() = getPref(CONTAINER_VARIANT, Container.DEFAULT_VARIANT)
+        get() = getPref(CONTAINER_VARIANT, com.winlator.core.DefaultVersion.VARIANT)
         set(value) {
             setPref(CONTAINER_VARIANT, value)
         }
@@ -1490,10 +1490,10 @@ object PrefManager {
             setPref(OPEN_WEB_LINKS_EXTERNALLY, value)
         }
 
-    // Whether to hide the Android status bar when not in a game (in game list, settings, etc.)
+    // [Y91] Keep Android navigation & status bars visible until a game launches.
     private val HIDE_STATUS_BAR_WHEN_NOT_IN_GAME = booleanPreferencesKey("hide_status_bar_when_not_in_game")
     var hideStatusBarWhenNotInGame: Boolean
-        get() = getPref(HIDE_STATUS_BAR_WHEN_NOT_IN_GAME, true)
+        get() = getPref(HIDE_STATUS_BAR_WHEN_NOT_IN_GAME, false)
         set(value) {
             setPref(HIDE_STATUS_BAR_WHEN_NOT_IN_GAME, value)
         }
@@ -1923,10 +1923,10 @@ object PrefManager {
         get() = getPref(STEAM_CONTROLLER_ENABLED, false)
         set(value) = setPref(STEAM_CONTROLLER_ENABLED, value)
 
-    // Detailed per-step reporting on the boot splash; off means the plain indeterminate bar
+    // [Y91] Detailed per-step 0%~100% reporting on the boot splash (ON by default)
     private val VERBOSE_BOOT_PROGRESS = booleanPreferencesKey("verbose_boot_progress")
     var verboseBootProgress: Boolean
-        get() = getPref(VERBOSE_BOOT_PROGRESS, false)
+        get() = getPref(VERBOSE_BOOT_PROGRESS, true)
         set(value) = setPref(VERBOSE_BOOT_PROGRESS, value)
 
     private val FAVORITE_APP_IDS = stringPreferencesKey("favorite_app_ids")

@@ -107,6 +107,8 @@ import app.gamenative.ui.theme.PluviaTheme
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import java.io.File
+import app.gamenative.s24.ui.Y91Colors
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -190,320 +192,225 @@ fun BootingSplash(
         enter = fadeIn(animationSpec = tween(durationMillis = 400)),
         exit = fadeOut(animationSpec = tween(durationMillis = 300)),
     ) {
-        // Animations only run while visible (inside AnimatedVisibility scope)
-        val infiniteTransition = rememberInfiniteTransition(label = "bootSplash")
-        val scrimColor = MaterialTheme.colorScheme.scrim
+        // [Y91] Clean, lightweight, zero-blur 0%→100% launch progress splash (no ad bloat / GPU blur).
+        val scrimColor = Y91Colors.Canvas
         var heroImageFailed by remember(heroImageUrl) { mutableStateOf(false) }
-        var adImageFailed by remember(bootAd?.campaignId) { mutableStateOf(false) }
-        val activeAd = if (adImageFailed) null else bootAd
-
-        val glowAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.4f,
-            targetValue = 0.8f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(2000, easing = EaseInOutCubic),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "glowPulse",
-        )
-
-        val logoScale by infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.02f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(3000, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "logoScale",
-        )
-
-        val shimmerPosition by infiniteTransition.animateFloat(
-            initialValue = -0.3f,
-            targetValue = 1.3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "shimmer",
-        )
-
-        val particlePhase by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(20000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "particlePhase",
-        )
-
         val useHeroBackdrop = heroImageUrl.isNotEmpty() && !heroImageFailed
 
+        // Track elapsed seconds + monotonic fallback creep when legacy callers emit progress < 0
+        var elapsedSeconds by remember(visible) { mutableStateOf(0) }
+        var lastAdvanceSec by remember(visible) { mutableStateOf(0) }
+        var highWaterProgress by remember(visible) { mutableStateOf(0.05f) }
+
+        LaunchedEffect(visible) {
+            elapsedSeconds = 0
+            lastAdvanceSec = 0
+            highWaterProgress = 0.05f
+            while (visible) {
+                delay(1000)
+                elapsedSeconds++
+                if (progress < 0f && highWaterProgress < 0.88f) {
+                    // Gentle asymptotic creep so user always sees live activity even in opaque stages
+                    highWaterProgress += (0.88f - highWaterProgress) * 0.05f
+                }
+            }
+        }
+
+        LaunchedEffect(progress, text) {
+            if (progress >= 0f) {
+                val clamped = progress.coerceIn(0f, 1f)
+                if (clamped > highWaterProgress + 0.005f) {
+                    highWaterProgress = clamped
+                    lastAdvanceSec = elapsedSeconds
+                } else if (clamped >= highWaterProgress) {
+                    highWaterProgress = clamped
+                }
+            } else {
+                lastAdvanceSec = elapsedSeconds
+            }
+        }
+
+        val displayFraction = if (progress >= 0f) maxOf(highWaterProgress, progress.coerceIn(0f, 1f)) else highWaterProgress
+        val animatedProgress by animateFloatAsState(
+            targetValue = displayFraction.coerceIn(0.02f, 1f),
+            animationSpec = tween(durationMillis = 320, easing = EaseInOutCubic),
+            label = "y91BootProgress",
+        )
+        val percentInt = (animatedProgress * 100f).roundToInt().coerceIn(1, 100)
+        val isStalled = (elapsedSeconds - lastAdvanceSec) >= 45
+
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Y91Colors.Canvas),
             contentAlignment = Alignment.Center,
         ) {
+            if (useHeroBackdrop) {
+                CoilImage(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.24f),
+                    imageModel = { heroImageUrl },
+                    imageOptions = ImageOptions(
+                        contentScale = ContentScale.Crop,
+                        contentDescription = null,
+                    ),
+                    loading = {},
+                    failure = { heroImageFailed = true },
+                    previewPlaceholder = painterResource(R.drawable.ic_logo_color),
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                MaterialTheme.colorScheme.background,
-                                PluviaTheme.colors.surfacePanel,
-                                MaterialTheme.colorScheme.background,
+                                Color(0xCC0B0E14),
+                                Color(0xE60B0E14),
+                                Color(0xF50B0E14),
                             ),
                         ),
                     ),
             )
 
-            AmbientParticles(phase = particlePhase)
-
-            LaunchedEffect(visible, activeAd?.campaignId, adVideoUri) {
-                timber.log.Timber.tag("BootAdTrace").i(
-                    "splash: visible=%s activeAd=%s video=%s", visible, activeAd?.campaignId, adVideoUri != null,
-                )
-            }
-            if (activeAd != null && (adVideoUri != null || activeAd.imageUrl.isNotEmpty())) {
-                if (adVideoUri != null) {
-                    BootAdVideo(
-                        uri = adVideoUri,
-                        fallbackImageUrl = activeAd.imageUrl,
-                        controlsStartPadding = if (onAbort != null) 60.dp else 0.dp,
-                    )
-                } else Crossfade(
-                    targetState = adImageIndex,
-                    animationSpec = tween(durationMillis = 800, easing = EaseInOutCubic),
-                    label = "adImageCrossfade",
-                ) { idx ->
-                    val url = adImages.getOrElse(idx) { activeAd.imageUrl }
-                    CoilImage(
-                        modifier = Modifier.fillMaxSize(),
-                        imageModel = { url },
-                        imageOptions = ImageOptions(
-                            contentScale = ContentScale.Crop,
-                            contentDescription = null,
-                        ),
-                        loading = {},
-                        failure = {
-                            // Only the primary art disables the card; a bad screenshot just skips
-                            if (url == activeAd.imageUrl) {
-                                adImageFailed = true
-                                BootAdView.imageFailed(activeAd.campaignId)
-                            } else if (adImages.size > 1) {
-                                adImageIndex = (adImageIndex + 1) % adImages.size
-                            }
-                        },
-                        previewPlaceholder = painterResource(R.drawable.ic_logo_color),
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to scrimColor.copy(alpha = 0.25f),
-                                    0.45f to scrimColor.copy(alpha = 0.15f),
-                                    1.0f to scrimColor.copy(alpha = 0.85f),
-                                ),
-                            ),
-                        ),
-                )
-            } else if (useHeroBackdrop) {
-                val desaturate = remember {
-                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                }
-
-                CoilImage(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.06f
-                            scaleY = 1.06f
-                        }
-                        .alpha(0.38f)
-                        .blur(7.dp),
-                    imageModel = { heroImageUrl },
-                    imageOptions = ImageOptions(
-                        contentScale = ContentScale.Crop,
-                        contentDescription = null,
-                        colorFilter = desaturate,
-                    ),
-                    loading = {},
-                    failure = {
-                        heroImageFailed = true
-                    },
-                    previewPlaceholder = painterResource(R.drawable.ic_logo_color),
-                )
-
-                // Single soft legibility scrim: light at the top, building toward the
-                // bottom where the status/tips text sits. No heavy top/bottom bands.
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to scrimColor.copy(alpha = 0.48f),
-                                    0.4f to scrimColor.copy(alpha = 0.48f),
-                                    1.0f to scrimColor.copy(alpha = 0.62f),
-                                ),
-                            ),
-                        ),
-                )
-            }
-
-            // Main content
-            if (activeAd != null) {
-                BootAdContent(
-                    ad = activeAd,
-                    onDismiss = onDismissAd,
-                    backdrop = when {
-                        adVideoUri != null -> "video"
-                        activeAd.imageUrl.isNotEmpty() -> "image"
-                        else -> "none"
-                    },
-                    statusText = text,
-                    progress = progress,
-                    shimmerPosition = shimmerPosition,
-                    scrimColor = scrimColor,
-                    onSkip = skipAction,
-                )
-            } else Column(
+            Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 32.dp),
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 28.dp),
             ) {
-                Spacer(modifier = Modifier.weight(0.4f))
+                Spacer(modifier = Modifier.weight(0.35f))
 
-                // Logo with glow effect
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.scale(logoScale),
-                ) {
-                    // Glow layer (blurred behind)
-                    Text(
-                        text = "Y91",
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 36.sp,
-                            letterSpacing = 2.sp,
-                        ),
-                        color = PluviaTheme.colors.accentCyan.copy(alpha = glowAlpha * 0.6f),
-                        modifier = Modifier
-                            .blur(20.dp)
-                            .padding(20.dp)
-                            .alpha(glowAlpha),
-                    )
-
-                    // Main logo text
-                    Text(
-                        text = "Y91",
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 36.sp,
-                            letterSpacing = 2.sp,
-                            shadow = Shadow(
-                                color = PluviaTheme.colors.accentCyan.copy(alpha = 0.5f),
-                                offset = Offset(0f, 0f),
-                                blurRadius = 20f,
-                            ),
-                            brush = Brush.horizontalGradient(
-                                colors = BrandGradient,
-                            ),
-                        ),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(28.dp))
-
-                ProgressBar(
-                    progress = progress,
-                    shimmerPosition = shimmerPosition,
-                    modifier = Modifier
-                        .fillMaxWidth(0.7f)
-                        .height(4.dp),
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // Status text
+                // Y91 brand badge
                 Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.sp,
-                        shadow = Shadow(
-                            color = scrimColor.copy(alpha = if (useHeroBackdrop) 0.9f else 0f),
-                            offset = Offset(0f, 1f),
-                            blurRadius = 6f,
-                        ),
-                    ),
-                    color = if (useHeroBackdrop) {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
-                    } else {
-                        Color.White.copy(alpha = 0.7f)
-                    },
-                    textAlign = TextAlign.Center,
+                    text = "Y91",
+                    color = Y91Colors.TextSecondary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 3.sp,
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Giant live percentage readout (0% -> 100%)
+                Text(
+                    text = "$percentInt%",
+                    color = Y91Colors.Accent,
+                    fontSize = 48.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Crisp 8dp Ice Blue progress track
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    color = Y91Colors.Accent,
+                    trackColor = Y91Colors.SurfaceElevated,
+                    modifier = Modifier
+                        .fillMaxWidth(0.82f)
+                        .widthIn(max = 420.dp)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Current stage Korean status text
+                Text(
+                    text = text.ifBlank { "게임 실행 준비 중..." },
+                    color = Y91Colors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Elapsed time readout
+                Text(
+                    text = "경과 시간 %02d:%02d".format(elapsedSeconds / 60, elapsedSeconds % 60),
+                    color = Y91Colors.TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+
+                if (isStalled && onAbort != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = onAbort,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Y91Colors.Warning),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Y91Colors.Warning),
+                    ) {
+                        Text(
+                            text = "로딩이 지연되고 있습니다 · 실행 중단",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
 
                 SplashSkipButton(onSkip = skipAction)
 
-                Spacer(modifier = Modifier.height(15.dp))
-                Spacer(modifier = Modifier.weight(0.3f))
+                Spacer(modifier = Modifier.weight(0.35f))
 
-                // Tips section
+                // Compact tip at bottom
                 if (tips.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Crossfade(
-                            targetState = tipIndex,
-                            animationSpec = tween(durationMillis = 800, easing = EaseInOutCubic),
-                            label = "tipCrossfade",
-                        ) { idx ->
-                            Text(
-                                text = tips[idx],
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    lineHeight = 20.sp,
-                                    shadow = Shadow(
-                                        color = scrimColor.copy(alpha = if (useHeroBackdrop) 0.9f else 0f),
-                                        offset = Offset(0f, 1f),
-                                        blurRadius = 6f,
-                                    ),
-                                ),
-                                color = if (useHeroBackdrop) {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp),
-                            )
-                        }
+                    Crossfade(
+                        targetState = tipIndex,
+                        animationSpec = tween(durationMillis = 600, easing = EaseInOutCubic),
+                        label = "tipCrossfade",
+                    ) { idx ->
+                        Text(
+                            text = tips[idx],
+                            color = Y91Colors.TextMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 20.dp),
+                        )
                     }
                 }
             }
 
             if (onAbort != null) {
-                IconButton(
+                OutlinedButton(
                     onClick = onAbort,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xB3141923),
+                        contentColor = Y91Colors.TextPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
                         .padding(12.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                        .height(38.dp),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.back),
-                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
                     )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("취소", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

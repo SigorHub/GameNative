@@ -4,17 +4,19 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -90,10 +93,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Y91 Game Detail Screen — PS5 Split Layout + Nintendo Switch Single Primary Action.
- * Keeps frequently-used controls (Play/Install, Screen, Performance, Runner, Saves, Troubleshooting)
- * within 1-2 taps while offering a 1-tap escape hatch to the full upstream AppScreen for
- * store installation/DLC/uninstall/advanced Winlator settings.
+ * Y91 Game Detail Screen (v0.4.1) — Responsive S24 Ultra Layout.
+ * - Portrait (< 600dp, e.g. S24U 384dp): clean single-column vertical scroll, full-width 16:9 artwork,
+ *   full-width primary CTA, 2x2 readable action tiles, zero text clipping.
+ * - Landscape (>= 600dp, e.g. S24U 832x384dp): PS5-style split layout with independent scroll panes.
+ * Always keeps bottom navigation bar & status bar insets respected.
  */
 @Composable
 fun Y91GameDetailScreen(
@@ -108,14 +112,22 @@ fun Y91GameDetailScreen(
 
     if (showAdvancedUpstream) {
         BackHandler { showAdvancedUpstream = false }
-        AppScreen(
-            libraryItem = item,
-            onClickPlay = onClickPlay,
-            onTestGraphics = onTestGraphics,
-            onPlayWithDiagnostics = onPlayWithDiagnostics,
-            onAiDebugRun = onAiDebugRun,
-            onBack = { showAdvancedUpstream = false },
-        )
+        Surface(
+            color = Y91Colors.Canvas,
+            contentColor = Y91Colors.TextPrimary,
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+        ) {
+            AppScreen(
+                libraryItem = item,
+                onClickPlay = onClickPlay,
+                onTestGraphics = onTestGraphics,
+                onPlayWithDiagnostics = onPlayWithDiagnostics,
+                onAiDebugRun = onAiDebugRun,
+                onBack = { showAdvancedUpstream = false },
+            )
+        }
         return
     }
 
@@ -163,7 +175,7 @@ fun Y91GameDetailScreen(
                     val savedEngine = Engine.fromName(container?.getExtra(AutoProfile.EXTRA_ENGINE))
                     engineLabel = savedEngine?.label ?: "내 게임"
                     val savedRoute = RunnerKind.fromId(container?.getExtra(AutoProfile.EXTRA_ROUTE))
-                    runnerLabel = savedRoute?.labelKo ?: "Wine (윈도우 호환)"
+                    runnerLabel = savedRoute?.labelKo ?: "Wine"
                 }
                 val latestBackup = runCatching { SaveBackup.list(context, item.appId).firstOrNull() }.getOrNull()
                 lastBackupText = latestBackup?.let {
@@ -172,44 +184,52 @@ fun Y91GameDetailScreen(
             } else {
                 engineLabel = when (item.gameSource) {
                     GameSource.STEAM -> "Steam"
-                    GameSource.EPIC -> "Epic Games"
+                    GameSource.EPIC -> "Epic"
                     else -> item.gameSource.name
                 }
                 runnerLabel = "Wine (S24U 19.5:9)"
-                runnerReason = "스토어 게임 — S24U 전체화면 프리셋 자동 적용"
+                runnerReason = "스토어 게임 — S24U 19.5:9 전체화면 자동 최적화"
             }
         }
     }
 
     val coverUrl = item.headerImageUrl.ifEmpty { item.heroImageUrl.ifEmpty { item.capsuleImageUrl } }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Y91Colors.Canvas)
             .statusBarsPadding()
-            .padding(horizontal = Y91Dimens.SafeHorizontal, vertical = 14.dp),
+            .navigationBarsPadding()
+            .displayCutoutPadding(),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
+        val isWide = maxWidth >= 600.dp
+        val hPad = if (isWide) 20.dp else 16.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = hPad, vertical = if (isWide) 8.dp else 10.dp),
+        ) {
+            // ── Top Bar ──
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(44.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Surface(
                     onClick = onBack,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = Y91Colors.Surface,
                     border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-                    modifier = Modifier.height(44.dp),
+                    modifier = Modifier.height(40.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -217,14 +237,23 @@ fun Y91GameDetailScreen(
                             tint = Y91Colors.TextPrimary,
                             modifier = Modifier.size(18.dp),
                         )
-                        Text("홈으로", color = Y91Colors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "홈으로",
+                            color = Y91Colors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     IconButton(
                         onClick = { FavoritesManager.toggle(item.appId) },
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
@@ -234,253 +263,396 @@ fun Y91GameDetailScreen(
                     }
                     Surface(
                         onClick = { showAdvancedUpstream = true },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = Y91Colors.Surface,
                         border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.height(40.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.Default.Settings, contentDescription = null, tint = Y91Colors.TextSecondary, modifier = Modifier.size(16.dp))
-                            Text("고급 / 설치관리", color = Y91Colors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = null,
+                                tint = Y91Colors.TextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "고급 · 관리",
+                                color = Y91Colors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(if (isWide) 10.dp else 12.dp))
 
-            // PS5-style split body
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                // Left pane: Artwork + clean status metadata
-                Column(
+            val onPrimaryClick = {
+                if (isInstalled) {
+                    onClickPlay(false)
+                } else {
+                    showAdvancedUpstream = true
+                }
+            }
+
+            if (isWide) {
+                // ── Landscape Split View (S24U 832x384dp) ──
+                Row(
                     modifier = Modifier
-                        .weight(0.45f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Y91Colors.Surface),
+                            .weight(0.42f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (coverUrl.isNotEmpty()) {
-                            CoilImage(
-                                imageModel = { coverUrl },
-                                imageOptions = ImageOptions(
-                                    contentScale = ContentScale.Crop,
-                                    requestSize = IntSize(800, 450),
-                                ),
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color(0xCC0B0E14)),
-                                    ),
-                                ),
+                        DetailArtworkBanner(
+                            coverUrl = coverUrl,
+                            isInstalled = isInstalled,
+                            engineLabel = engineLabel,
                         )
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            DetailChip(
-                                text = if (isInstalled) "설치됨" else "미설치",
-                                accent = isInstalled,
-                            )
-                            if (engineLabel.isNotEmpty()) {
-                                DetailChip(text = engineLabel, accent = false)
-                            }
-                        }
+                        DetailMetadataCard(
+                            runnerLabel = runnerLabel,
+                            screenText = "$screenSize · ${scaleMode.labelKo}",
+                            lastResult = lastResult,
+                            lastBackupText = lastBackupText,
+                            runnerReason = runnerReason,
+                        )
                     }
 
-                    // Concise metadata card
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Y91Colors.Surface,
-                        border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-                        modifier = Modifier.fillMaxWidth(),
+                    Column(
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            MetaRow("실행기", runnerLabel)
-                            MetaRow("화면", "$screenSize · ${scaleMode.labelKo}")
-                            lastResult?.let { MetaRow("지난 실행", it) }
-                            lastBackupText?.let { MetaRow("최근 백업", it) }
-                            if (runnerReason.isNotEmpty()) {
-                                Text(
-                                    text = runnerReason,
-                                    color = Y91Colors.TextMuted,
-                                    fontSize = 11.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                        Text(
+                            text = item.name,
+                            color = Y91Colors.TextPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        DetailPrimaryButton(isInstalled = isInstalled, onClick = onPrimaryClick)
+                        DetailActionGrid(
+                            item = item,
+                            scaleMode = scaleMode,
+                            screenSize = screenSize,
+                            runnerLabel = runnerLabel,
+                            lastBackupText = lastBackupText,
+                            onRefresh = { refreshTick++ },
+                        )
+                        DetailDiagnosticsBar(
+                            onClick = {
+                                scope.launch {
+                                    DiagExport.exportAndNotify(context.applicationContext, item.appId)
+                                }
+                            },
+                        )
                     }
                 }
-
-                // Right pane: Single giant primary CTA + 4 grouped action tiles
+            } else {
+                // ── Portrait Single-Column Scroll (S24U 384dp — Zero Cramping!) ──
                 Column(
                     modifier = Modifier
-                        .weight(0.55f)
-                        .fillMaxHeight()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    DetailArtworkBanner(
+                        coverUrl = coverUrl,
+                        isInstalled = isInstalled,
+                        engineLabel = engineLabel,
+                    )
+
                     Text(
                         text = item.name,
                         color = Y91Colors.TextPrimary,
-                        fontSize = 24.sp,
+                        fontSize = 21.sp,
+                        lineHeight = 26.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    // Single giant Switch-style primary CTA
-                    Button(
-                        onClick = {
-                            if (isInstalled) {
-                                onClickPlay(false)
-                            } else {
-                                // Uninstalled Steam/Epic game -> open upstream install sheet directly
-                                showAdvancedUpstream = true
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(Y91Dimens.PrimaryButtonHeight),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Y91Colors.Accent,
-                            contentColor = Y91Colors.AccentOn,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = if (isInstalled) Icons.Default.PlayArrow else Icons.Default.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isInstalled) "바로 시작" else "설치하기",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                    DetailPrimaryButton(isInstalled = isInstalled, onClick = onPrimaryClick)
 
-                    // 2x2 Core Control Tiles (Screen / Performance / Runner / Saves)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DetailActionTile(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Tv,
-                            title = "화면",
-                            subtitle = "${scaleMode.labelKo} · $screenSize",
-                            onClick = {
-                                GameMenu.show(context, item.appId)
-                                refreshTick++
-                            },
-                        )
-                        DetailActionTile(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Speed,
-                            title = "성능 · Optimize",
-                            subtitle = "FPS 및 자동 최적화",
-                            onClick = {
-                                (context as? Activity)?.let { act ->
-                                    LocalOptimize.show(act, item.appId)
-                                } ?: GameMenu.show(context, item.appId)
-                            },
-                        )
-                    }
+                    DetailActionGrid(
+                        item = item,
+                        scaleMode = scaleMode,
+                        screenSize = screenSize,
+                        runnerLabel = runnerLabel,
+                        lastBackupText = lastBackupText,
+                        onRefresh = { refreshTick++ },
+                    )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DetailActionTile(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Memory,
-                            title = "실행기",
-                            subtitle = runnerLabel,
-                            onClick = {
-                                GameMenu.show(context, item.appId)
-                                refreshTick++
-                            },
-                        )
-                        DetailActionTile(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Save,
-                            title = "세이브 백업",
-                            subtitle = if (item.gameSource == GameSource.CUSTOM_GAME) {
-                                lastBackupText ?: "백업 · 복원"
-                            } else {
-                                "스토어 클라우드 사용"
-                            },
-                            onClick = {
-                                if (item.gameSource == GameSource.CUSTOM_GAME) {
-                                    GameMenu.show(context, item.appId)
-                                    refreshTick++
-                                } else {
-                                    SnackbarManager.show("스팀·에픽 게임은 클라우드 세이브가 자동 동기화됩니다.")
-                                }
-                            },
-                        )
-                    }
+                    DetailMetadataCard(
+                        runnerLabel = runnerLabel,
+                        screenText = "$screenSize · ${scaleMode.labelKo}",
+                        lastResult = lastResult,
+                        lastBackupText = lastBackupText,
+                        runnerReason = runnerReason,
+                    )
 
-                    // Troubleshooting & Diagnostics bar
-                    Surface(
+                    DetailDiagnosticsBar(
                         onClick = {
                             scope.launch {
                                 DiagExport.exportAndNotify(context.applicationContext, item.appId)
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = Y91Colors.Surface,
-                        border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(Icons.Default.Build, contentDescription = null, tint = Y91Colors.TextSecondary, modifier = Modifier.size(18.dp))
-                                Text("문제 해결 · 진단 파일(zip) 저장", color = Y91Colors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            }
-                            Text("저장", color = Y91Colors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DetailArtworkBanner(
+    coverUrl: String,
+    isInstalled: Boolean,
+    engineLabel: String,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Y91Colors.Surface),
+    ) {
+        if (coverUrl.isNotEmpty()) {
+            CoilImage(
+                imageModel = { coverUrl },
+                imageOptions = ImageOptions(
+                    contentScale = ContentScale.Crop,
+                    requestSize = IntSize(800, 450),
+                ),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color(0xCC0B0E14)),
+                    ),
+                ),
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DetailChip(text = if (isInstalled) "설치됨" else "미설치", accent = isInstalled)
+            if (engineLabel.isNotEmpty()) {
+                DetailChip(text = engineLabel, accent = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailPrimaryButton(
+    isInstalled: Boolean,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Y91Colors.Accent,
+            contentColor = Y91Colors.AccentOn,
+        ),
+    ) {
+        Icon(
+            imageVector = if (isInstalled) Icons.Default.PlayArrow else Icons.Default.Download,
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = if (isInstalled) "바로 시작" else "설치하기",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun DetailActionGrid(
+    item: LibraryItem,
+    scaleMode: DisplayScaleMode,
+    screenSize: String,
+    runnerLabel: String,
+    lastBackupText: String?,
+    onRefresh: () -> Unit,
+) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DetailActionTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.Tv,
+                title = "화면 설정",
+                subtitle = "${scaleMode.labelKo} · $screenSize",
+                onClick = {
+                    GameMenu.show(context, item.appId)
+                    onRefresh()
+                },
+            )
+            DetailActionTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.Speed,
+                title = "성능 최적화",
+                subtitle = "FPS · 자동 튜닝",
+                onClick = {
+                    (context as? Activity)?.let { act ->
+                        LocalOptimize.show(act, item.appId)
+                    } ?: GameMenu.show(context, item.appId)
+                },
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DetailActionTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.Memory,
+                title = "실행기 · 실행 파일",
+                subtitle = runnerLabel,
+                onClick = {
+                    GameMenu.show(context, item.appId)
+                    onRefresh()
+                },
+            )
+            DetailActionTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.Save,
+                title = "세이브",
+                subtitle = if (item.gameSource == GameSource.CUSTOM_GAME) {
+                    lastBackupText ?: "백업 · 복원"
+                } else {
+                    "클라우드 동기화"
+                },
+                onClick = {
+                    if (item.gameSource == GameSource.CUSTOM_GAME) {
+                        GameMenu.show(context, item.appId)
+                        onRefresh()
+                    } else {
+                        SnackbarManager.show("스팀·에픽 게임은 클라우드 세이브가 자동 동기화됩니다.")
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailMetadataCard(
+    runnerLabel: String,
+    screenText: String,
+    lastResult: String?,
+    lastBackupText: String?,
+    runnerReason: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Y91Colors.Surface,
+        border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            MetaRow("실행기", runnerLabel)
+            MetaRow("화면", screenText)
+            lastResult?.let { MetaRow("지난 실행", it) }
+            lastBackupText?.let { MetaRow("최근 백업", it) }
+            if (runnerReason.isNotEmpty()) {
+                Text(
+                    text = runnerReason,
+                    color = Y91Colors.TextMuted,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailDiagnosticsBar(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = Y91Colors.Surface,
+        border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Build,
+                    contentDescription = null,
+                    tint = Y91Colors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "문제 해결 · 진단 로그(zip) 저장",
+                    color = Y91Colors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "저장",
+                color = Y91Colors.Accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -489,14 +661,16 @@ fun Y91GameDetailScreen(
 private fun DetailChip(text: String, accent: Boolean) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (accent) Y91Colors.Accent else Color(0xCC141923),
+        color = if (accent) Y91Colors.Accent else Color(0xD9141923),
     ) {
         Text(
             text = text,
             color = if (accent) Y91Colors.AccentOn else Y91Colors.TextPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
         )
     }
 }
@@ -505,9 +679,16 @@ private fun DetailChip(text: String, accent: Boolean) {
 private fun MetaRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(label, color = Y91Colors.TextSecondary, fontSize = 12.sp)
+        Text(
+            text = label,
+            color = Y91Colors.TextSecondary,
+            fontSize = 12.sp,
+            maxLines = 1,
+            softWrap = false,
+        )
         Text(
             text = value,
             color = Y91Colors.TextPrimary,
@@ -515,6 +696,8 @@ private fun MetaRow(label: String, value: String) {
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -529,21 +712,36 @@ private fun DetailActionTile(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(74.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(68.dp),
+        shape = RoundedCornerShape(12.dp),
         color = Y91Colors.Surface,
         border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = Y91Colors.Accent, modifier = Modifier.size(22.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = Y91Colors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Y91Colors.Accent,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = Y91Colors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = subtitle,
                     color = Y91Colors.TextSecondary,

@@ -209,7 +209,8 @@ class MainActivity : ComponentActivity() {
 
     // Add a property to keep a reference to the orientation sensor listener
     private var orientationSensorListener: OrientationEventListener? = null
-    private var desiredSystemUiVisible: Boolean = false
+    // [Y91] Keep system navigation & status bars visible in launcher until a game launches.
+    private var desiredSystemUiVisible: Boolean = true
 
     // Cover-art image loader; held so we can drop its GPU-backed bitmap cache when
     // the library is backgrounded (e.g. while a game is running) to free memory.
@@ -230,10 +231,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Full immersive mode - transparent system bars for console-like experience
+        // [Y91] Edge-to-edge with dark Obsidian system bars visible before game launch.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(0xFF0B0E14.toInt()),
+            navigationBarStyle = SystemBarStyle.dark(0xFF0B0E14.toInt()),
         )
         super.onCreate(savedInstanceState)
 
@@ -562,10 +563,9 @@ class MainActivity : ComponentActivity() {
         PluviaApp.isActivityInForeground = true
 
         lifecycleScope.launch { app.gamenative.launch.LaunchReadiness.refresh() }
-        // Re-apply immersive mode to ensure fullscreen persists
-        if (!desiredSystemUiVisible) {
-            applyImmersiveMode()
-        }
+        // [Y91] Re-apply desired system bar state on resume (keeps nav bar visible in launcher,
+        // hidden in-game, and restores nav bar when returning from :easyrpg / :mkxpz).
+        applyImmersiveMode()
 
         // disable auto-stop when returning to foreground
         SteamService.autoStopWhenIdle = false
@@ -796,16 +796,31 @@ class MainActivity : ComponentActivity() {
      * Must be called in multiple lifecycle methods to ensure bars stay hidden.
      */
     private fun applyImmersiveMode() {
+        val obsidian = 0xFF0B0E14.toInt()
         if (desiredSystemUiVisible) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(true)
-                window.insetsController?.show(
-                    android.view.WindowInsets.Type.statusBars() or
-                        android.view.WindowInsets.Type.navigationBars(),
-                )
+                window.setDecorFitsSystemWindows(false)
+                @Suppress("DEPRECATION")
+                run {
+                    window.statusBarColor = obsidian
+                    window.navigationBarColor = obsidian
+                }
+                window.insetsController?.let { controller ->
+                    controller.setSystemBarsAppearance(
+                        0,
+                        android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    )
+                    controller.show(
+                        android.view.WindowInsets.Type.statusBars() or
+                            android.view.WindowInsets.Type.navigationBars(),
+                    )
+                }
             } else {
                 @Suppress("DEPRECATION")
                 run {
+                    window.statusBarColor = obsidian
+                    window.navigationBarColor = obsidian
                     window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
                 }
             }
@@ -814,7 +829,7 @@ class MainActivity : ComponentActivity() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Use WindowInsetsController for Android 11+
-            window.setDecorFitsSystemWindows(false) // TODO: look into the proper way of doing this
+            window.setDecorFitsSystemWindows(false)
             window.insetsController?.let { controller ->
                 controller.hide(
                     android.view.WindowInsets.Type.statusBars() or
@@ -840,8 +855,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Re-apply immersive mode when window gains focus to ensure bars stay hidden
-        if (hasFocus && !desiredSystemUiVisible) {
+        if (hasFocus) {
             applyImmersiveMode()
         }
     }

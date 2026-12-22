@@ -5,7 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import app.gamenative.data.GameSource
 import app.gamenative.s24.detect.Engine
-import app.gamenative.s24.detect.ExePicker
+import app.gamenative.s24.detect.LaunchTargets
 import app.gamenative.s24.diag.DiagExport
 import app.gamenative.s24.display.DisplayAutoConfig
 import app.gamenative.s24.display.DisplayScaleMode
@@ -39,12 +39,14 @@ class GameMenu private constructor(private val activity: Activity, private val a
         }
         val custom = GameSource.CUSTOM_GAME.matches(appId)
         if (container == null || (custom && container.getExtra(AutoProfile.EXTRA_PROFILE_VERSION).isEmpty())) {
-            SnackbarManager.show("게임을 한 번 실행한 뒤에 쓸 수 있습니다.")
+            // 첫 실행 전이거나 방금 실행 대상을 바꾼 상태. 실행 대상은 이때도 고를 수 있어야 한다.
+            if (custom) chooseTarget() else SnackbarManager.show("게임을 한 번 실행한 뒤에 쓸 수 있습니다.")
             return@ui
         }
         val engine = Engine.fromName(container.getExtra(AutoProfile.EXTRA_ENGINE)) ?: Engine.OTHER
         val onWeb = container.containerVariant.equals(Container.CONTAINER_VARIANT_HTML5, ignoreCase = true)
         val items = buildList<Pair<String, () -> Unit>> {
+            if (custom) add("실행 파일 고르기 (${if (onWeb) "HTML" else container.executablePath})" to ::chooseTarget)
             if (!onWeb) add("실행이 안 될 때 (그래픽 방식 바꾸기)" to ::chooseRenderer)
             if (custom) {
                 add("세이브 백업하기" to ::backup)
@@ -61,7 +63,6 @@ class GameMenu private constructor(private val activity: Activity, private val a
                 add("화면 크기 바꾸기" to ::chooseScreenSize)
                 add("FPS 제한 바꾸기" to ::chooseFps)
                 add("CPU 번역기 바꾸기" to ::chooseTranslator)
-                if (custom) add("실행 파일 바꾸기" to ::chooseExe)
             } else {
                 add("화면 맞춤 (${DisplayAutoConfig.getScaleMode(container).labelKo})" to ::chooseScaleMode)
             }
@@ -239,15 +240,15 @@ class GameMenu private constructor(private val activity: Activity, private val a
         }
     }
 
-    private fun chooseExe() = ui {
-        val folder = CustomGameScanner.getFolderPathFromAppId(appId) ?: return@ui
-        val files = withContext(Dispatchers.IO) { CustomGameScanner.findAllValidExeFiles(File(folder)) }
-        if (files.isEmpty()) {
+    private fun chooseTarget() = ui {
+        val folder = CustomGameScanner.getFolderPathFromAppId(appId)?.let(::File) ?: return@ui
+        val targets = withContext(Dispatchers.IO) { LaunchTargets.list(folder) }
+        if (targets.isEmpty()) {
             SnackbarManager.show("실행 파일(.exe)이 없습니다. (E-02)")
             return@ui
         }
-        val exe = ExePicker.pick(activity, files) ?: return@ui
-        apply("실행 파일을 바꿨습니다.") { it.copy(executablePath = exe) }
+        val target = LaunchTargets.ask(activity, appId, folder, targets) ?: return@ui
+        SnackbarManager.show("다음 실행부터 '${target.exe ?: "HTML"}'(으)로 켭니다.")
     }
 
     private fun chooseFps() {

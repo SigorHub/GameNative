@@ -26,6 +26,9 @@ object ExeSelector {
         return usable.singleOrNull()?.let(ExeChoice::Chosen) ?: ExeChoice.NeedsPick(usable)
     }
 
+    /** 설치·설정·오류 보고처럼 게임 본체가 아닌 것. */
+    fun isHelper(path: String): Boolean = isExcluded(path)
+
     private fun isExcluded(path: String): Boolean {
         val name = path.substringAfterLast('/').lowercase(Locale.ROOT)
         return name in EXCLUDED_NAMES || EXCLUDED_PARTS.any { it in name }

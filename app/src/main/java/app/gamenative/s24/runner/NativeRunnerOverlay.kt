@@ -1,6 +1,5 @@
 package app.gamenative.s24.runner
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
@@ -9,18 +8,19 @@ import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import app.gamenative.s24.display.DisplayScaleMode
+import app.gamenative.s24.input.PadPrefs
+import app.gamenative.s24.input.TouchPad
 import app.gamenative.s24.session.S24State
+import com.winlator.inputcontrols.Binding
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -48,13 +48,26 @@ class NativeRunnerOverlay(
     private val onEncodingSelected: ((String) -> Unit)? = null,
     private val onSwitchToWine: () -> Unit,
     private val onExitGame: () -> Unit,
+    private val confirmKey: Binding = Binding.KEY_Z,
 ) {
     var scaleMode: DisplayScaleMode = initialScaleMode
         private set
 
     private var surfaceView: View? = null
+    private var menuPill: View? = null
     private var rootContainer: ViewGroup? = null
-    private var controlsLayer: FrameLayout? = null
+    // 다른 실행 방식과 같은 화면 패드. 이 실행기들의 게임은 키보드로만 하므로 터치도 키로 바꾼다.
+    private val pad by lazy {
+        TouchPad(
+            activity = activity,
+            prefs = PadPrefs(activity, appId),
+            keyboardOnly = true,
+            confirm = confirmKey,
+            mouse = null,
+            send = { binding, down -> KEY_CODES[binding]?.let { onKeyInject(it, down) } },
+            openMenu = { openMenu() },
+        )
+    }
     private var controlsVisible = true
     private var autoHiddenForGamepad = false
 
@@ -110,6 +123,7 @@ class NativeRunnerOverlay(
             background = pillDrawable(Color.argb(135, 18, 22, 30), Color.argb(90, 255, 255, 255), dp(16))
             setOnClickListener { openMenu() }
         }
+        this.menuPill = menuPill
         overlay.addView(
             menuPill,
             FrameLayout.LayoutParams(
@@ -119,18 +133,8 @@ class NativeRunnerOverlay(
             ).apply { topMargin = dp(8) },
         )
 
-        val padLayer = FrameLayout(activity).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        buildDpad(padLayer)
-        buildActionButtons(padLayer)
-        overlay.addView(padLayer)
-        this.controlsLayer = padLayer
-
         root.addView(overlay)
+        updatePadVisibility()
         root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if ((r - l) != (oldR - oldL) || (b - t) != (oldB - oldT)) {
                 applySurfaceScaling(r - l, b - t)
@@ -200,7 +204,9 @@ class NativeRunnerOverlay(
     }
 
     private fun updatePadVisibility() {
-        controlsLayer?.visibility = if (controlsVisible && !autoHiddenForGamepad) View.VISIBLE else View.GONE
+        val show = controlsVisible && !autoHiddenForGamepad
+        pad.setVisible(show)
+        menuPill?.visibility = if (show) View.GONE else View.VISIBLE // 패드가 있으면 ☰로 연다.
     }
 
     fun openMenu() {
@@ -261,106 +267,6 @@ class NativeRunnerOverlay(
             .show()
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun buildDpad(parent: FrameLayout) {
-        val btnSize = dp(52)
-        val gap = dp(4)
-        val total = btnSize * 3 + gap * 2
-
-        val box = FrameLayout(activity)
-        val specs = listOf(
-            Triple("▲", KeyEvent.KEYCODE_DPAD_UP, Gravity.TOP or Gravity.CENTER_HORIZONTAL),
-            Triple("▼", KeyEvent.KEYCODE_DPAD_DOWN, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL),
-            Triple("◀", KeyEvent.KEYCODE_DPAD_LEFT, Gravity.START or Gravity.CENTER_VERTICAL),
-            Triple("▶", KeyEvent.KEYCODE_DPAD_RIGHT, Gravity.END or Gravity.CENTER_VERTICAL),
-        )
-        for ((label, keyCode, grav) in specs) {
-            val btn = makePadButton(label, keyCode, circle = false)
-            box.addView(btn, FrameLayout.LayoutParams(btnSize, btnSize, grav))
-        }
-
-        // Offset safely away from punch-hole & bottom gesture bar
-        parent.addView(
-            box,
-            FrameLayout.LayoutParams(total, total, Gravity.BOTTOM or Gravity.START).apply {
-                leftMargin = dp(44)
-                bottomMargin = dp(28)
-            },
-        )
-    }
-
-    private fun buildActionButtons(parent: FrameLayout) {
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-        }
-
-        val topRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-        }
-        topRow.addView(
-            makePadButton("Shift", KeyEvent.KEYCODE_SHIFT_LEFT, circle = false),
-            LinearLayout.LayoutParams(dp(64), dp(44)).apply { rightMargin = dp(10) },
-        )
-        topRow.addView(
-            makePadButton("X", KeyEvent.KEYCODE_ESCAPE, circle = true),
-            LinearLayout.LayoutParams(dp(58), dp(58)),
-        )
-
-        val bottomRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-        }
-        bottomRow.addView(
-            makePadButton("Z / 확인", KeyEvent.KEYCODE_ENTER, circle = true),
-            LinearLayout.LayoutParams(dp(68), dp(68)).apply { topMargin = dp(10) },
-        )
-
-        row.addView(topRow)
-        row.addView(bottomRow)
-
-        parent.addView(
-            row,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.END,
-            ).apply {
-                rightMargin = dp(44)
-                bottomMargin = dp(28)
-            },
-        )
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun makePadButton(label: String, keyCode: Int, circle: Boolean): TextView {
-        val idleBg = pillDrawable(Color.argb(95, 20, 26, 36), Color.argb(120, 210, 224, 245), if (circle) dp(40) else dp(12))
-        val pressedBg = pillDrawable(Color.argb(175, 59, 130, 246), Color.argb(220, 255, 255, 255), if (circle) dp(40) else dp(12))
-        return TextView(activity).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextColor(Color.argb(230, 245, 248, 255))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (label.length <= 2) 16f else 12f)
-            background = idleBg
-            setOnTouchListener { v, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.background = pressedBg
-                        onKeyInject(keyCode, true)
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.background = idleBg
-                        onKeyInject(keyCode, false)
-                        true
-                    }
-                    else -> false
-                }
-            }
-        }
-    }
-
     private fun pillDrawable(fillColor: Int, strokeColor: Int, radiusPx: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(fillColor)
@@ -370,4 +276,28 @@ class NativeRunnerOverlay(
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), activity.resources.displayMetrics).roundToInt()
+
+    private companion object {
+        val KEY_CODES = mapOf(
+            Binding.KEY_UP to KeyEvent.KEYCODE_DPAD_UP,
+            Binding.KEY_DOWN to KeyEvent.KEYCODE_DPAD_DOWN,
+            Binding.KEY_LEFT to KeyEvent.KEYCODE_DPAD_LEFT,
+            Binding.KEY_RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT,
+            Binding.KEY_Z to KeyEvent.KEYCODE_Z,
+            Binding.KEY_X to KeyEvent.KEYCODE_X,
+            Binding.KEY_C to KeyEvent.KEYCODE_C,
+            Binding.KEY_ENTER to KeyEvent.KEYCODE_ENTER,
+            Binding.KEY_ESC to KeyEvent.KEYCODE_ESCAPE,
+            Binding.KEY_Q to KeyEvent.KEYCODE_Q,
+            Binding.KEY_W to KeyEvent.KEYCODE_W,
+            Binding.KEY_A to KeyEvent.KEYCODE_A,
+            Binding.KEY_S to KeyEvent.KEYCODE_S,
+            Binding.KEY_D to KeyEvent.KEYCODE_D,
+            Binding.KEY_SPACE to KeyEvent.KEYCODE_SPACE,
+            Binding.KEY_TAB to KeyEvent.KEYCODE_TAB,
+            Binding.KEY_SHIFT_L to KeyEvent.KEYCODE_SHIFT_LEFT,
+            Binding.KEY_CTRL_L to KeyEvent.KEYCODE_CTRL_LEFT,
+            Binding.KEY_ALT_L to KeyEvent.KEYCODE_ALT_LEFT,
+        )
+    }
 }

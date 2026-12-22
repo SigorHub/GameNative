@@ -89,3 +89,9 @@
 -dontwarn org.libsdl.app.**
 -dontwarn org.easyrpg.player.**
 -dontwarn com.hatkid.mkxpz.**
+
+# [Y91] Protect JNI fields/methods accessed by libzstd-jni.so & Winlator native libraries
+# (fixes NoSuchFieldError: ZstdInputStreamNoFinalizer.srcPos in release builds)
+-keep class com.github.luben.zstd.** { *; }
+-dontwarn com.github.luben.zstd.**
+-keep class com.winlator.** { *; }

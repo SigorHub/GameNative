@@ -287,7 +287,14 @@ class MainViewModel @Inject constructor(
 
     private val onSetBootingSplashText: (AndroidEvent.SetBootingSplashText) -> Unit = {
         setBootingSplashText(it.text)
-        _state.update { state -> state.copy(bootingSplashProgress = it.progress) }
+        _state.update { state ->
+            val nextProgress = if (it.progress >= 0f) {
+                maxOf(state.bootingSplashProgress.coerceAtLeast(0f), it.progress.coerceIn(0f, 1f))
+            } else {
+                state.bootingSplashProgress
+            }
+            state.copy(bootingSplashProgress = nextProgress)
+        }
         if (!_state.value.alreadyClearedBootingSplash)
             setShowBootingSplash(true)
     }

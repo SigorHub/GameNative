@@ -492,8 +492,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     protected void onStart() {
         Log.v(TAG, "onStart()");
         super.onStart();
-        // mkxp-z: the SDL thread is started/resumed from MainActivity (runSDLThread)
-        // once the game path is resolved, so it is not resumed here.
+        // [Y91] onResume() skips this on multi-window devices (API 24+), so without it the game thread never starts.
+        if (mHasMultiWindow) {
+            resumeNativeThread();
+        }
     }
 
     public static int getCurrentOrientation() {

@@ -71,6 +71,7 @@
     // Escape/Backspace = Android BACK. only pops on Scene_Title; elsewhere the event propagates so
     // AndroidEvent.BackPressed routes normally.
     document.addEventListener('keydown', function (e) {
+        if (!e.isTrusted) return; // on-screen pad: Esc is a game key there, not BACK.
         if (e.key === 'Escape' || e.key === 'Backspace') {
             if (window.SceneManager && SceneManager._scene &&
                 SceneManager._scene.constructor.name === 'Scene_Title') {

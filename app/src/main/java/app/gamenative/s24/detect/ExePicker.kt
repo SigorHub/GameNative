@@ -11,11 +11,15 @@ import kotlinx.coroutines.withContext
 
 /** 실행 파일을 하나로 정하지 못했을 때 띄우는 선택 창. */
 object ExePicker {
-    suspend fun pick(context: Context, candidates: List<String>): String? = withContext(Dispatchers.Main) {
+    suspend fun pick(
+        context: Context,
+        candidates: List<String>,
+        title: String = "게임 실행 파일을 골라 주세요",
+    ): String? = withContext(Dispatchers.Main) {
         val activity = context.findActivity()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return@withContext null
         suspendCancellableCoroutine { continuation ->
             val dialog = AlertDialog.Builder(activity)
-                .setTitle("게임 실행 파일을 골라 주세요")
+                .setTitle(title)
                 .setItems(candidates.toTypedArray()) { _, index ->
                     if (continuation.isActive) continuation.resume(candidates[index])
                 }

@@ -125,8 +125,8 @@ android {
         }
 
         proguardFiles(
-            // [Y91] Enable R8 bytecode optimization for leaner, faster release APK.
-            getDefaultProguardFile("proguard-android-optimize.txt"),
+            // [Y91] Use proguard-android.txt (safe for JNI fields in zstd-jni, winlator, SDL2, EasyRPG, mkxp-z).
+            getDefaultProguardFile("proguard-android.txt"),
             "proguard-rules.pro",
         )
     }

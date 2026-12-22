@@ -6,26 +6,29 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -71,12 +74,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
 import app.gamenative.s24.detect.EngineDetector
 import app.gamenative.s24.detect.GameRoot
-import app.gamenative.s24.runner.SmartRunnerRouter
+import app.gamenative.s24.detect.LaunchTargets
 import app.gamenative.s24.session.S24State
 import app.gamenative.service.SteamService
 import app.gamenative.service.epic.EpicService
@@ -108,9 +110,9 @@ private enum class Y91FilterTab(val label: String) {
 }
 
 /**
- * Y91 Home Screen — Approved Theme A (Obsidian #0B0E14 × Ice Blue #38BDF8).
- * Combines SteamOS Hero Continue Banner + Switch/Beacon Ultra-Light 5-Column Grid + ROG S24U Safe Area.
- * Zero real-time blur (Haze), zero VideoHero/ExoPlayer, explicit Coil thumbnail sizing for 120Hz fluidity.
+ * Y91 Home Screen (v0.4.1) — Responsive S24 Ultra Layout (Portrait 384dp & Landscape 832x384dp).
+ * Theme A: Obsidian (#0B0E14) × Ice Blue (#38BDF8).
+ * Always respects status bar, bottom navigation bar, and punch-hole display cutout while in launcher.
  */
 @Composable
 fun Y91HomeScreen(
@@ -173,7 +175,7 @@ fun Y91HomeScreen(
         }
     }
 
-    // Simple 1-step custom game folder picker -> instant auto-detect feedback
+    // 1-step custom game folder picker -> instant auto-detect feedback
     val folderPicker = rememberCustomGameFolderPicker(
         onPathSelected = { path ->
             CustomGameScanner.invalidateScanCache()
@@ -187,12 +189,18 @@ fun Y91HomeScreen(
                     }.getOrDefault("게임 폴더를 추가했습니다.")
                 }
                 SnackbarManager.show(info)
+                // 폴더만으로는 무엇을 켤지 애매할 때가 많으므로, 고를 것이 둘 이상이면 바로 묻는다.
+                val (appId, targets) = withContext(Dispatchers.IO) {
+                    runCatching {
+                        CustomGameScanner.createLibraryItemFromFolder(File(path).absolutePath)?.appId to LaunchTargets.list(File(path))
+                    }.getOrDefault(null to emptyList())
+                }
+                if (appId != null && targets.size > 1) LaunchTargets.ask(context, appId, File(path), targets)
             }
         },
         onFailure = { msg -> SnackbarManager.show(msg) },
     )
 
-    // Synchronize Y91FilterTab with LibraryViewModel's tab & installed filter cleanly
     fun selectFilter(tab: Y91FilterTab) {
         activeFilter = tab
         val wantsInstalled = (tab == Y91FilterTab.INSTALLED)
@@ -211,14 +219,12 @@ fun Y91HomeScreen(
         }
     }
 
-    // Ensure full first-page loading on Y91 Home (load all pages seamlessly for instant grid browsing)
     LaunchedEffect(libState.currentPaginationPage, libState.lastPaginationPage) {
         if (libState.currentPaginationPage < libState.lastPaginationPage && libState.currentPaginationPage < 4) {
             libraryViewModel.onPageChange(1)
         }
     }
 
-    // Active downloads summary for top bar chip
     val activeDownloads = remember(dlState.downloads) {
         dlState.downloads.values.filter {
             it.status == DownloadItemStatus.DOWNLOADING || it.status == DownloadItemStatus.PAUSED
@@ -229,7 +235,6 @@ fun Y91HomeScreen(
         if (avg.isNaN()) 0 else (avg * 100.0).roundToInt().coerceIn(0, 100)
     }
 
-    // Resolve Hero "이어하기" game: last played via S24State, else first installed/local game
     val lastAppId = remember(libState.appInfoList) { S24State.lastApp(context) }
     val heroItem = remember(libState.appInfoList, lastAppId) {
         libState.appInfoList.firstOrNull { it.appId == lastAppId }
@@ -239,257 +244,161 @@ fun Y91HomeScreen(
 
     val epicLoggedIn = remember(showAccountDialog) { EpicService.hasStoredCredentials(context) }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Y91Colors.Canvas)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .displayCutoutPadding(),
     ) {
+        val isWide = maxWidth >= 600.dp
+        val horizontalPadding = if (isWide) 20.dp else 14.dp
+        val gridColumns = when {
+            maxWidth >= 820.dp -> 5
+            maxWidth >= 600.dp -> 4
+            else -> 3
+        }
+
         Column(modifier = Modifier.fillMaxSize()) {
-            // ── Top Single 56dp Bar (SteamOS style, S24U 40dp safe horizontal margins) ──
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(Y91Dimens.TopBarHeight)
-                    .padding(horizontal = Y91Dimens.SafeHorizontal),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // Brand
+            if (isWide) {
+                // ── Landscape Single Compact Bar (48dp) ──
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(Y91Colors.Accent),
-                    )
-                    Text(
-                        text = "Y91",
-                        color = Y91Colors.TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
-                    )
-                }
-
-                // Inline lightweight search pill
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Y91Colors.Surface,
-                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
+                    Y91BrandWordmark()
+                    Y91SearchField(
+                        query = libState.searchQuery,
+                        onQueryChange = { libraryViewModel.onSearchQuery(it) },
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = Y91Colors.TextMuted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (libState.searchQuery.isEmpty()) {
-                                Text("게임 검색...", color = Y91Colors.TextMuted, fontSize = 13.sp)
-                            }
-                            BasicTextField(
-                                value = libState.searchQuery,
-                                onValueChange = { libraryViewModel.onSearchQuery(it) },
-                                singleLine = true,
-                                textStyle = TextStyle(color = Y91Colors.TextPrimary, fontSize = 13.sp),
-                                cursorBrush = SolidColor(Y91Colors.Accent),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        if (libState.searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { libraryViewModel.onSearchQuery("") },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "지우기",
-                                    tint = Y91Colors.TextSecondary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
+                            .weight(1f)
+                            .height(40.dp),
+                    )
+                    Y91DownloadsButton(
+                        activeCount = activeDownloads.size,
+                        progressPct = downloadProgressPct,
+                        compact = false,
+                        onClick = onDownloadsClick,
+                    )
+                    Y91AddGameButton(compact = false, onClick = { folderPicker.launchPicker() })
+                    Y91IconAction(
+                        icon = Icons.Default.Person,
+                        contentDescription = "계정",
+                        highlighted = isSteamConnected || epicLoggedIn,
+                        onClick = { showAccountDialog = true },
+                    )
+                    Y91RefreshAction(
+                        isRefreshing = libState.isRefreshing,
+                        onClick = {
+                            CustomGameScanner.invalidateScanCache()
+                            libraryViewModel.onRefresh()
+                        },
+                    )
+                    Y91IconAction(
+                        icon = Icons.Default.Settings,
+                        contentDescription = "설정",
+                        highlighted = false,
+                        onClick = { onNavigateRoute(PluviaScreen.Settings.route) },
+                    )
                 }
-
-                // Live download status pill
-                Surface(
-                    onClick = onDownloadsClick,
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (activeDownloads.isNotEmpty()) Y91Colors.AccentDim else Y91Colors.Surface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (activeDownloads.isNotEmpty()) Y91Colors.Accent else Y91Colors.SurfaceBorder,
-                    ),
-                    modifier = Modifier.height(42.dp),
+            } else {
+                // ── Portrait 2-Row Ergonomic Header (fits 384dp cleanly with zero cramping) ──
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = "다운로드",
-                            tint = if (activeDownloads.isNotEmpty()) Y91Colors.Accent else Y91Colors.TextSecondary,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Text(
-                            text = if (activeDownloads.isNotEmpty()) {
-                                "받는 중 ${activeDownloads.size} ($downloadProgressPct%)"
-                            } else {
-                                "다운로드"
-                            },
-                            color = if (activeDownloads.isNotEmpty()) Y91Colors.Accent else Y91Colors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-
-                // Add custom game button (1-step folder picker)
-                Surface(
-                    onClick = { folderPicker.launchPicker() },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Y91Colors.Accent,
-                    modifier = Modifier.height(42.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "게임 추가",
-                            tint = Y91Colors.AccentOn,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "추가",
-                            color = Y91Colors.AccentOn,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-
-                // Steam/Epic account button
-                Surface(
-                    onClick = { showAccountDialog = true },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Y91Colors.Surface,
-                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = "계정",
-                            tint = if (isSteamConnected || epicLoggedIn) Y91Colors.Accent else Y91Colors.TextSecondary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
-
-                // Refresh button
-                Surface(
-                    onClick = {
-                        CustomGameScanner.invalidateScanCache()
-                        libraryViewModel.onRefresh()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Y91Colors.Surface,
-                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (libState.isRefreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = Y91Colors.Accent,
+                        Y91BrandWordmark()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Y91AddGameButton(compact = true, onClick = { folderPicker.launchPicker() })
+                            Y91DownloadsButton(
+                                activeCount = activeDownloads.size,
+                                progressPct = downloadProgressPct,
+                                compact = true,
+                                onClick = onDownloadsClick,
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "새로고침",
-                                tint = Y91Colors.TextSecondary,
-                                modifier = Modifier.size(19.dp),
+                            Y91IconAction(
+                                icon = Icons.Default.Person,
+                                contentDescription = "계정",
+                                highlighted = isSteamConnected || epicLoggedIn,
+                                onClick = { showAccountDialog = true },
+                            )
+                            Y91RefreshAction(
+                                isRefreshing = libState.isRefreshing,
+                                onClick = {
+                                    CustomGameScanner.invalidateScanCache()
+                                    libraryViewModel.onRefresh()
+                                },
+                            )
+                            Y91IconAction(
+                                icon = Icons.Default.Settings,
+                                contentDescription = "설정",
+                                highlighted = false,
+                                onClick = { onNavigateRoute(PluviaScreen.Settings.route) },
                             )
                         }
                     }
-                }
 
-                // Settings button
-                Surface(
-                    onClick = { onNavigateRoute(PluviaScreen.Settings.route) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Y91Colors.Surface,
-                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "설정",
-                            tint = Y91Colors.TextSecondary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
+                    Y91SearchField(
+                        query = libState.searchQuery,
+                        onQueryChange = { libraryViewModel.onSearchQuery(it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                    )
                 }
             }
 
-            // ── Main Scrollable Content (Hero + 5 Filter Pills + 5-Column Ultra-Light Grid) ──
+            // ── Main Scrollable Content (Hero + Scrollable Filter Row + Responsive Game Grid) ──
             LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
+                columns = GridCells.Fixed(gridColumns),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(
-                    start = Y91Dimens.SafeHorizontal,
-                    end = Y91Dimens.SafeHorizontal,
-                    top = 8.dp,
-                    bottom = 24.dp,
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 4.dp,
+                    bottom = 16.dp,
                 ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isWide) 12.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isWide) 12.dp else 10.dp),
             ) {
-                // Hero Continue Banner (only when not searching)
+                // Hero Continue Banner (when not searching)
                 if (libState.searchQuery.isEmpty() && heroItem != null) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "y91_hero_banner") {
                         Y91HeroContinueBanner(
                             item = heroItem,
+                            compact = !isWide,
                             onPlayNow = { onClickPlay(heroItem.appId, false) },
                             onOpenDetail = { selectedItem = heroItem },
                         )
                     }
                 }
 
-                // 5-Tab Simple Filter Bar
+                // Horizontally scrollable Filter Pills (never wraps or overflows on 384dp portrait!)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "y91_filter_bar") {
-                    Row(
+                    LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Y91FilterTab.entries.forEach { tab ->
+                        items(Y91FilterTab.entries, key = { it.name }) { tab ->
                             val selected = activeFilter == tab
                             val count = when (tab) {
                                 Y91FilterTab.ALL -> libState.allCount
@@ -498,26 +407,27 @@ fun Y91HomeScreen(
                                 Y91FilterTab.LOCAL -> libState.localCount
                                 Y91FilterTab.INSTALLED -> null
                             }
-                            val text = if (count != null && count > 0) "${tab.label} ($count)" else tab.label
+                            val text = if (count != null && count > 0) "${tab.label} $count" else tab.label
                             Surface(
                                 onClick = { selectFilter(tab) },
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = if (selected) Y91Colors.Accent else Y91Colors.Surface,
                                 border = BorderStroke(
                                     1.dp,
                                     if (selected) Y91Colors.Accent else Y91Colors.SurfaceBorder,
                                 ),
-                                modifier = Modifier.height(40.dp),
+                                modifier = Modifier.height(36.dp),
                             ) {
                                 Box(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = text,
                                         color = if (selected) Y91Colors.AccentOn else Y91Colors.TextSecondary,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -534,30 +444,30 @@ fun Y91HomeScreen(
                             border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 12.dp),
+                                .padding(top = 8.dp),
                         ) {
                             Column(
-                                modifier = Modifier.padding(28.dp),
+                                modifier = Modifier.padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = "표시할 게임이 없습니다",
                                     color = Y91Colors.TextPrimary,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    text = "오른쪽 위 [ + 추가 ] 버튼으로 PC 게임 폴더를 넣거나, 스팀·에픽 계정에 로그인해 보세요.",
+                                    text = "상단 [ + 추가 ] 버튼으로 PC 게임 폴더를 추가하거나 스팀·에픽 계정에 로그인해 보세요.",
                                     color = Y91Colors.TextSecondary,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                 )
                             }
                         }
                     }
                 }
 
-                // 5-Column Ultra-Light Game Cards (keyed stably by appId!)
+                // Responsive Game Cards (3 columns in S24U Portrait, 4~5 columns in Landscape)
                 items(
                     items = libState.appInfoList,
                     key = { it.appId },
@@ -581,7 +491,6 @@ fun Y91HomeScreen(
             title = { Text("스토어 계정 (스팀 · 에픽)", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Steam row
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Y91Colors.SurfaceElevated,
@@ -594,7 +503,7 @@ fun Y91HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text("Steam", color = Y91Colors.TextPrimary, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = if (SteamService.isLoggedIn) "로그인됨" else if (isOffline) "오프라인 모드" else "로그인 필요",
@@ -614,7 +523,6 @@ fun Y91HomeScreen(
                         }
                     }
 
-                    // Epic row
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Y91Colors.SurfaceElevated,
@@ -627,7 +535,7 @@ fun Y91HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text("Epic Games", color = Y91Colors.TextPrimary, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = if (epicLoggedIn) "로그인됨" else "로그인 안 됨",
@@ -663,7 +571,7 @@ fun Y91HomeScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAccountDialog = false }) {
-                    Text("닫기", color = Y91Colors.Accent)
+                    Text("닫기", color = Y91Colors.Accent, fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -671,20 +579,235 @@ fun Y91HomeScreen(
 }
 
 @Composable
+private fun Y91BrandWordmark() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(Y91Colors.Accent),
+        )
+        Text(
+            text = "Y91",
+            color = Y91Colors.TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun Y91SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Y91Colors.Surface,
+        border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = Y91Colors.TextMuted,
+                modifier = Modifier.size(18.dp),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text("게임 검색...", color = Y91Colors.TextMuted, fontSize = 13.sp, maxLines = 1)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = Y91Colors.TextPrimary, fontSize = 13.sp),
+                    cursorBrush = SolidColor(Y91Colors.Accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "지우기",
+                        tint = Y91Colors.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Y91DownloadsButton(
+    activeCount: Int,
+    progressPct: Int,
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
+    val active = activeCount > 0
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (active) Y91Colors.AccentDim else Y91Colors.Surface,
+        border = BorderStroke(1.dp, if (active) Y91Colors.Accent else Y91Colors.SurfaceBorder),
+        modifier = if (compact && !active) Modifier.size(38.dp) else Modifier.height(38.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact && !active) 0.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Download,
+                contentDescription = "다운로드",
+                tint = if (active) Y91Colors.Accent else Y91Colors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+            if (active) {
+                Text(
+                    text = "$progressPct%",
+                    color = Y91Colors.Accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            } else if (!compact) {
+                Text(
+                    text = "다운로드",
+                    color = Y91Colors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Y91AddGameButton(
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = Y91Colors.Accent,
+        modifier = Modifier.height(38.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "게임 추가",
+                tint = Y91Colors.AccentOn,
+                modifier = Modifier.size(17.dp),
+            )
+            Text(
+                text = "추가",
+                color = Y91Colors.AccentOn,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Y91IconAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = Y91Colors.Surface,
+        border = BorderStroke(1.dp, if (highlighted) Y91Colors.Accent.copy(alpha = 0.5f) else Y91Colors.SurfaceBorder),
+        modifier = Modifier.size(38.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (highlighted) Y91Colors.Accent else Y91Colors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Y91RefreshAction(
+    isRefreshing: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = Y91Colors.Surface,
+        border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+        modifier = Modifier.size(38.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (isRefreshing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Y91Colors.Accent,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "새로고침",
+                    tint = Y91Colors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun Y91HeroContinueBanner(
     item: LibraryItem,
+    compact: Boolean,
     onPlayNow: () -> Unit,
     onOpenDetail: () -> Unit,
 ) {
     val artUrl = item.heroImageUrl.ifEmpty { item.headerImageUrl.ifEmpty { item.capsuleImageUrl } }
     Surface(
         onClick = onOpenDetail,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = Y91Colors.Surface,
         border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .height(126.dp),
+            .height(if (compact) 114.dp else 100.dp),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (artUrl.isNotEmpty()) {
@@ -692,77 +815,124 @@ private fun Y91HeroContinueBanner(
                     imageModel = { artUrl },
                     imageOptions = ImageOptions(
                         contentScale = ContentScale.Crop,
-                        requestSize = IntSize(960, 320),
+                        requestSize = IntSize(800, 280),
                     ),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            // Lightweight static gradient scrim (ZERO blur -> 120Hz smooth!)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Y91Colors.ScrimDark,
+                                Color(0xF00B0E14),
                                 Color(0xCC0B0E14),
-                                Color(0x700B0E14),
+                                Color(0x880B0E14),
                             ),
                         ),
                     ),
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 22.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            if (compact) {
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = "이어하기",
-                        color = Y91Colors.Accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
-                    )
-                    Text(
-                        text = item.name,
-                        color = Y91Colors.TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = sourceBadgeLabel(item.gameSource) + " · S24U 전체화면",
-                        color = Y91Colors.TextSecondary,
-                        fontSize = 12.sp,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "이어하기 · ${sourceBadgeLabel(item.gameSource)}",
+                            color = Y91Colors.Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = item.name,
+                            color = Y91Colors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Button(
+                            onClick = onPlayNow,
+                            modifier = Modifier.height(36.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Y91Colors.Accent,
+                                contentColor = Y91Colors.AccentOn,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("바로 시작", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                 }
-
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Button(
-                    onClick = onPlayNow,
-                    modifier = Modifier.height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Y91Colors.Accent,
-                        contentColor = Y91Colors.AccentOn,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 22.dp),
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("바로 시작", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "이어하기",
+                            color = Y91Colors.Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = item.name,
+                            color = Y91Colors.TextPrimary,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${sourceBadgeLabel(item.gameSource)} · S24U 19.5:9",
+                            color = Y91Colors.TextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Button(
+                        onClick = onPlayNow,
+                        modifier = Modifier.height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Y91Colors.Accent,
+                            contentColor = Y91Colors.AccentOn,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("바로 시작", fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                 }
             }
         }
@@ -777,7 +947,7 @@ private fun Y91GameCard(
     val coverUrl = item.capsuleImageUrl.ifEmpty { item.headerImageUrl.ifEmpty { item.heroImageUrl } }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(Y91Dimens.CardRadius),
+        shape = RoundedCornerShape(12.dp),
         color = Y91Colors.Surface,
         border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
         modifier = Modifier.fillMaxWidth(),
@@ -786,7 +956,7 @@ private fun Y91GameCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
+                    .aspectRatio(2f / 3f)
                     .background(Y91Colors.SurfaceElevated),
             ) {
                 if (coverUrl.isNotEmpty()) {
@@ -794,7 +964,7 @@ private fun Y91GameCard(
                         imageModel = { coverUrl },
                         imageOptions = ImageOptions(
                             contentScale = ContentScale.Crop,
-                            requestSize = IntSize(360, 480),
+                            requestSize = IntSize(300, 450),
                         ),
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -802,32 +972,32 @@ private fun Y91GameCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp),
+                            .padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = item.name.take(2).uppercase(),
                             color = Y91Colors.Accent,
-                            fontSize = 24.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
                 }
 
-                // Top-left source badge
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xCC0B0E14),
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color(0xD90B0E14),
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp),
+                        .padding(5.dp),
                 ) {
                     Text(
                         text = sourceBadgeLabel(item.gameSource),
                         color = Y91Colors.TextPrimary,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -835,13 +1005,15 @@ private fun Y91GameCard(
             Text(
                 text = item.name,
                 color = Y91Colors.TextPrimary,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .height(40.dp)
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
             )
         }
     }

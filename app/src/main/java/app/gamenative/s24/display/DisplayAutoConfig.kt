@@ -73,7 +73,7 @@ object DisplayAutoConfig {
     const val EXTRA_DISPLAY_VERSION = "s24.displayProfileVersion"
     const val EXTRA_MANUAL_OVERRIDE = "s24.displayManualOverride"
     const val EXTRA_SCALE_MODE = "s24.displayScaleMode"
-    private const val CURRENT_VERSION = "1"
+    private const val CURRENT_VERSION = "2"
 
     fun getScaleMode(container: Container?): DisplayScaleMode {
         if (container == null) return DisplayScaleMode.FIT
@@ -103,10 +103,12 @@ object DisplayAutoConfig {
         container.putExtra(EXTRA_MANUAL_OVERRIDE, parts.joinToString(","))
     }
 
-    fun isScreenSizeManual(container: Container): Boolean =
+    fun isScreenSizeManual(container: Container): Boolean = isManual(container, "screenSize")
+
+    private fun isManual(container: Container, key: String): Boolean =
         container.getExtra(EXTRA_MANUAL_OVERRIDE, "")
             .split(',')
-            .any { it.trim().equals("screenSize", ignoreCase = true) }
+            .any { it.trim().equals(key, ignoreCase = true) }
 
     /**
      * Ensures every container (Steam, Epic, Custom, already-installed or newly-created)
@@ -133,8 +135,19 @@ object DisplayAutoConfig {
                 changed = true
             }
 
-            // Ensure Gamescope output resolution matches device aspect when game screen is non-19.5:9
-            // so Fit / Fill / Stretch scaling actually applies instead of letterboxing a 16:9 scanout.
+            // [Y91 v0.4.1] Use X11 VulkanRenderer by default so windowed games (e.g. classic Win32 / 2D)
+            // auto-promote to centered/fullscreen 19.5:9 instead of sitting in the top-left of Gamescope,
+            // and enable direct touch-to-click mouse mode (no broken wireframe gamepad auto-popup).
+            if (!isManual(container, "displayServer")) {
+                container.displayServer = Container.DISPLAY_SERVER_X11
+                changed = true
+            }
+            if (!isManual(container, "touchscreenMode")) {
+                container.isTouchscreenMode = true
+                changed = true
+            }
+
+            // Ensure Gamescope output resolution matches device aspect if user later switches to Gamescope
             val currentGsOut = container.getExtra(GamescopeSettings.EXTRA_OUTPUT_RESOLUTION, "")
             if (isUltraWide && currentGsOut.isEmpty() && !isWide195(container.screenSize)) {
                 container.putExtra(GamescopeSettings.EXTRA_OUTPUT_RESOLUTION, GamescopeSettings.OUTPUT_RESOLUTION_DEVICE)
