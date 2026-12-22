@@ -223,7 +223,7 @@ fun Y91GameDetailScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { FavoritesManager.toggleFavorite(item.appId) },
+                        onClick = { FavoritesManager.toggle(item.appId) },
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
