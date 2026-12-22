@@ -2068,8 +2068,14 @@ object PrefManager {
 
     private val USAGE_ANALYTICS_ENABLED = booleanPreferencesKey("usage_analytics_enabled")
     var usageAnalyticsEnabled: Boolean
-        get() = getPref(USAGE_ANALYTICS_ENABLED, true)
+        get() = getPref(USAGE_ANALYTICS_ENABLED, false) // [S24]
         set(value) { setPref(USAGE_ANALYTICS_ENABLED, value) }
+
+    // [S24] off: games in shared storage run where they are instead of being moved into app storage.
+    private val S24_AUTO_MIGRATE = booleanPreferencesKey("s24_auto_migrate")
+    var s24AutoMigrate: Boolean
+        get() = getPref(S24_AUTO_MIGRATE, false)
+        set(value) { setPref(S24_AUTO_MIGRATE, value) }
 
     // FEX code maps: record which code FEX translated and upload it (FexCodeMaps). The key is the one of the
     // earlier single FEX code cache switch, so a player who turned that off stays off.

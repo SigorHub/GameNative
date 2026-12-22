@@ -72,6 +72,10 @@ class PluviaApp : SplitCompatApplication() {
         super.onCreate()
         instance = this
 
+        // [S24] libevshim reads this once when it loads; without it the gamepad memory is looked up in the upstream package dir.
+        runCatching { android.system.Os.setenv("EVSHIM_BASE_PATH", filesDir.path, true) }
+            .onFailure { android.util.Log.e("PluviaApp", "EVSHIM_BASE_PATH not set", it) }
+
         preloadSystemLibraries()
 
         // Allows to find resource streams not closed within GameNative and JavaSteam
@@ -175,7 +179,8 @@ class PluviaApp : SplitCompatApplication() {
                 properties.filterKeys { it.startsWith("$") }.toMutableMap().apply { put("url", trimmed) }
             }
         }
-        PostHogAndroid.setup(this, postHogConfig)
+        // [S24] no key, no analytics.
+        if (BuildConfig.POSTHOG_API_KEY.isNotEmpty()) PostHogAndroid.setup(this, postHogConfig)
         com.posthog.PostHog.register("build_flavor", BuildConfig.FLAVOR)
         DeviceInfo.registerSuperProperties(this)
         Thread({ DeviceInfo.registerGpuSuperProperties(applicationContext) }, "device-info").apply { isDaemon = true }.start()
