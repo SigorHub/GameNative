@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -33,7 +34,9 @@ import app.gamenative.PrefManager
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.winlator.PrefManager as WinlatorPrefManager
+import app.gamenative.s24.diag.DiagExport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlinx.serialization.decodeFromString
@@ -177,7 +180,16 @@ fun SettingsGroupDebug() {
         )
     }
 
+    val diagScope = rememberCoroutineScope()
+
     SettingsGroup() {
+        // [S24]
+        SettingsMenuLink(
+            colors = settingsTileColors(),
+            title = { Text(text = "진단 파일 저장") },
+            subtitle = { Text(text = "마지막으로 실행한 게임의 설정과 로그를 문서/S24Launcher/Diag에 zip으로 저장합니다") },
+            onClick = { diagScope.launch { DiagExport.exportAndNotify(context) } },
+        )
         SettingsMenuLink(
             colors = settingsTileColors(),
             title = { Text(text = stringResource(R.string.settings_save_logcat_title)) },
