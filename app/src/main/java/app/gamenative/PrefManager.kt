@@ -163,6 +163,7 @@ object PrefManager {
     @Suppress("SameParameterValue")
     private fun <T> getPref(key: Preferences.Key<T>, defaultValue: T): T {
         cachedPrefs.get()?.let { return it[key] ?: defaultValue }
+        if (!::dataStore.isInitialized) return defaultValue
         return runBlocking {
             try {
                 val prefs = dataStore.data.first()
@@ -180,6 +181,7 @@ object PrefManager {
         cachedPrefs.updateAndGet { cur ->
             cur?.toMutablePreferences()?.apply { this[key] = value }
         }
+        if (!::dataStore.isInitialized) return
         scope.launch {
             dataStore.edit { pref -> pref[key] = value }
         }
@@ -189,6 +191,7 @@ object PrefManager {
         cachedPrefs.updateAndGet { cur ->
             cur?.toMutablePreferences()?.apply { remove(key) }
         }
+        if (!::dataStore.isInitialized) return
         scope.launch {
             dataStore.edit { pref -> pref.remove(key) }
         }
