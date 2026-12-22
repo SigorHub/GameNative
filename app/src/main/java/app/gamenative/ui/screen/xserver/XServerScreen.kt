@@ -125,6 +125,9 @@ import app.gamenative.externaldisplay.ExternalDisplaySwapController
 import app.gamenative.externaldisplay.SwapInputOverlayView
 import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
+import app.gamenative.s24.locale.FontSetup
+import app.gamenative.s24.profile.AutoProfile
+import app.gamenative.s24.session.FpsPolicy
 import app.gamenative.powercontrol.metrics.SessionPerfSampler
 import app.gamenative.service.AchievementWatcher
 import app.gamenative.service.SteamHostAchievementPoller
@@ -2682,6 +2685,8 @@ fun XServerScreen(
                             // The game core set and the tuner's repeated-frame input differ by session type.
                             PowerManager.gamescopeSession = sessionDisplay == SessionDisplay.GAMESCOPE
                             // Autostart performance driver after environment is set up
+                            // [S24] 자동 조절 단계는 엔진과 화면 주사율에 따라 달라 먼저 알려 준다.
+                            FpsPolicy.startSession(container.getExtra(AutoProfile.EXTRA_ENGINE), detectRefreshRateHz(context, null))
                             PowerManager.autoStart(container.rootDir)
 
                             // Without the in-app X server no window maps here, so the container
@@ -6342,6 +6347,7 @@ private suspend fun setupWineSystemFiles(
 
     WineStartMenuCreator.create(context, container)
     WineUtils.createDosdevicesSymlinks(context, container)
+    if (FontSetup.ensure(context, container)) containerDataChanged = true // [S24]
 
     // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
@@ -6425,6 +6431,8 @@ private suspend fun applyGeneralPatches(
         }
     }
     WineUtils.applySystemTweaks(context, wineInfo)
+    // [S24] Wine 환경을 새로 만들었으므로 폰트를 다시 설치하게 한다.
+    container.putExtra(FontSetup.EXTRA_FONT_VERSION, null)
     SteamInstallScriptRegistry.clearPrefixStamps(File(container.rootDir, ".wine"))
     container.putExtra("graphicsDriver", null)
     container.putExtra("desktopTheme", null)
