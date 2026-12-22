@@ -313,6 +313,7 @@ import com.winlator.PrefManager as WinlatorPrefManager
 // Always re-extract drivers and DXVK on every launch to handle cases of container corruption
 // where games randomly stop working. Set to false once corruption issues are resolved.
 private const val ALWAYS_REEXTRACT = true
+private const val S24_MAX_LOG_BYTES = 4L * 1024 * 1024 // [S24]
 
 // Guard to prevent duplicate game_exited events when multiple exit triggers fire simultaneously
 private val isExiting = AtomicBoolean(false)
@@ -4583,6 +4584,7 @@ private fun setupXEnvironment(
     val session = guestSession.incrementAndGet()
     val isX11Display = sessionDisplay == SessionDisplay.X11
     ProcessHelper.hardKillStaleWineProcesses()
+    app.gamenative.s24.session.S24State.setActiveSession(context, appId) // [S24]
 
     val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
     val lc_all = container!!.lC_ALL
@@ -4650,7 +4652,7 @@ private fun setupXEnvironment(
     }
     // capture debug output to file if either Wine or Box86/64 logging is enabled
     var logFile: File? = null
-    val captureLogs = debugRun || enableWineDebug || enableBox86Logs
+    val captureLogs = true // [S24] was: only with a debug switch on. Capped below; Wine itself stays at -all.
     if (captureLogs) {
         val wineLogDir = File(context.getExternalFilesDir(null), "wine_logs")
         wineLogDir.mkdirs()
@@ -4660,9 +4662,11 @@ private fun setupXEnvironment(
     }
 
     GuestOutputTail.reset()
+    var loggedBytes = 0L // [S24]
     ProcessHelper.addDebugCallback { line ->
         GuestOutputTail.append(line)
-        if (captureLogs) {
+        if (captureLogs && loggedBytes < S24_MAX_LOG_BYTES) {
+            loggedBytes += line.length + 1
             logFile?.appendText(line + "\n")
         }
     }
@@ -5743,6 +5747,30 @@ private fun exit(
         return
     }
     launchCancelled.set(true)
+
+    // [S24] A directly added game gets up to 3 seconds to write its files; stores have their own shutdown.
+    val alreadyGone = reason == "activity_destroyed" || reason == "guest_terminated"
+    if (alreadyGone || ContainerUtils.extractGameSourceFromContainerId(appId) != GameSource.CUSTOM_GAME) {
+        finishExit(winHandler, frameRating, appInfo, container, appId, onExit, navigateBack, reason)
+        return
+    }
+    app.gamenative.ui.util.SnackbarManager.show("저장하고 종료하는 중…")
+    CoroutineScope(Dispatchers.Main).launch {
+        app.gamenative.s24.session.SessionGuard.gracefulStop()
+        finishExit(winHandler, frameRating, appInfo, container, appId, onExit, navigateBack, reason)
+    }
+}
+
+private fun finishExit(
+    winHandler: WinHandler?,
+    frameRating: FrameRating?,
+    appInfo: SteamApp?,
+    container: Container,
+    appId: String,
+    onExit: (onComplete: (() -> Unit)?) -> Unit,
+    navigateBack: () -> Unit,
+    reason: String,
+) {
 
     // Before container_config is read so the id rides into game_sessions and the rating payload.
     GameSessionId.active()?.let { uuid ->
@@ -7078,6 +7106,12 @@ private suspend fun extractGraphicsDriverFiles(
         // 2. Get the WRAPPER that was last saved to the container's settings.
         val lastInstalledMainWrapper = container.getExtra("lastInstalledMainWrapper")
 
+        // [S24] These libraries are shared by every container and do not change between launches.
+        val s24Stamp = File(imageFs.libDir, ".s24_wrapper")
+        val s24StampValue = mainWrapperSelection.lowercase(Locale.ROOT) + "|" + app.gamenative.BuildConfig.VERSION_CODE
+        val s24WrapperReady = !firstTimeBoot && File(imageFs.libDir, "libvulkan_wrapper.so").exists() &&
+            runCatching { s24Stamp.readText() }.getOrNull() == s24StampValue
+
         // 3. Check if we need to extract a new wrapper file.
         if (ALWAYS_REEXTRACT || firstTimeBoot || mainWrapperSelection != lastInstalledMainWrapper) {
             // We only extract if the selection is actually a wrapper file.
@@ -7088,10 +7122,11 @@ private suspend fun extractGraphicsDriverFiles(
                     val wrapperContentsManager = ContentsManager(context)
                     val wrapperProfile: ContentProfile? =
                         wrapperContentsManager.getProfileByEntryName(wrapperComponentId)
+                    if (wrapperProfile != null || !s24WrapperReady) s24Stamp.delete() // [S24]
                     if (wrapperProfile != null) {
                         Timber.d("Applying user-defined wrapper content profile: $wrapperComponentId")
                         wrapperContentsManager.applyContent(wrapperProfile)
-                    } else {
+                    } else if (!s24WrapperReady) {
                         extractGraphicsDriverComponent(context, wrapperComponentId, rootDir!!)
                     }
                     // After success, save the new version so we don't re-extract next time.
@@ -7103,8 +7138,11 @@ private suspend fun extractGraphicsDriverFiles(
                         e,
                     )
                 }
-                Log.d("XServerDisplayActivity", "First time container boot, extracting extra_libs.tzst")
-                extractGraphicsDriverComponent(context, "extra_libs", rootDir!!)
+                if (!s24WrapperReady) {
+                    extractGraphicsDriverComponent(context, "extra_libs", rootDir!!)
+                    // Not for a user-made wrapper, whose files can change under the same name.
+                    if (ContentsManager(context).getProfileByEntryName(wrapperComponentId) == null) s24Stamp.writeText(s24StampValue)
+                }
                 val renderer = GPUInformation.getRenderer(null, null)
                 if (container.wineVersion.contains("arm64ec") && renderer?.contains("Mali") != true) {
                     extractGraphicsDriverComponent(

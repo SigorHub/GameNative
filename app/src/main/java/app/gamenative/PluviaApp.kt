@@ -113,8 +113,6 @@ class PluviaApp : SplitCompatApplication() {
         PrefManager.init(this)
         app.gamenative.theme.ThemeManager.init(this) { spec -> app.gamenative.ui.theme.preloadThemeFont(spec.fontFile) }
         app.gamenative.theme.sound.SoundPackManager.init(this)
-        PlayBilling.init(this)
-        app.gamenative.api.PendingCheckout.init(this)
         NexusAuthManager.initialize(this)
         FrontendSyncManager.init(this)
 
@@ -122,6 +120,8 @@ class PluviaApp : SplitCompatApplication() {
         app.gamenative.service.gog.GOGConstants.init(this)
 
         DownloadService.populateDownloadService(this)
+        app.gamenative.s24.download.BackgroundWork.start(this, appScope) // [S24]
+        app.gamenative.s24.session.SessionGuard.start(this, appScope)
 
         migrateGogAmazonPaths()
 

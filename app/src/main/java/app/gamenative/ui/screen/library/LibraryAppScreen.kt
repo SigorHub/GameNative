@@ -1012,7 +1012,16 @@ internal fun AppScreenContent(
     // reactive — recomposes when network state changes
     val hasInternet by NetworkMonitor.hasInternet.collectAsState()
     val hasWifiOrEthernet by NetworkMonitor.hasWifiOrEthernet.collectAsState()
-    val downloadAllowed = !PrefManager.downloadOnWifiOnly || hasWifiOrEthernet
+    // [S24] without Wi-Fi the buttons stay enabled and ask before using mobile data.
+    val downloadAllowed = true
+    val startDownload: (() -> Unit) -> Unit = { action ->
+        app.gamenative.s24.download.MobileDataConsent.guard {
+            action()
+            app.gamenative.s24.download.BackgroundWork.askBatteryExemptionOnce(context)
+        }
+    }
+    val pauseOrResume = { if (isDownloading) onPauseResumeClick() else startDownload(onPauseResumeClick) }
+    val installOrPlay = { if (isInstalled) onDownloadInstallClick() else startDownload(onDownloadInstallClick) }
     val scrollState = rememberScrollState()
     val heroMedia = remember(
         displayInfo.storeDetails.videos,
@@ -1193,9 +1202,9 @@ internal fun AppScreenContent(
     }
     val onStartAction = {
         if (isDownloading || hasPartialDownload) {
-            onPauseResumeClick()
+            pauseOrResume()
         } else {
-            onDownloadInstallClick()
+            installOrPlay()
         }
     }
 
@@ -1511,7 +1520,7 @@ internal fun AppScreenContent(
                                 } else {
                                     stringResource(R.string.resume_download)
                                 },
-                                onClick = onPauseResumeClick,
+                                onClick = pauseOrResume,
                                 enabled = pauseResumeEnabled,
                                 isInstalled = false,
                                 isDownloading = isDownloading,
@@ -1523,12 +1532,11 @@ internal fun AppScreenContent(
                             val text = when {
                                 isInstalled -> stringResource(R.string.run_app)
                                 !hasInternet -> stringResource(R.string.library_need_internet)
-                                !hasWifiOrEthernet && PrefManager.downloadOnWifiOnly -> stringResource(R.string.library_wifi_only_enabled)
                                 else -> stringResource(R.string.install_app)
                             }
                             PrimaryActionButton(
                                 text = text,
-                                onClick = onDownloadInstallClick,
+                                onClick = installOrPlay,
                                 enabled = buttonEnabled,
                                 isInstalled = isInstalled,
                                 focusRequester = playButtonFocusRequester,

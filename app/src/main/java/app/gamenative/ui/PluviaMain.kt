@@ -496,8 +496,7 @@ fun PluviaMain(
     val plansRequested by Membership.plansRequested
     LaunchedEffect(plansRequested) {
         if (plansRequested) {
-            Membership.plansRequested.value = false
-            membershipPlansVisible = true
+            Membership.plansRequested.value = false // [S24] nothing is sold here
         }
     }
     var debugAccountPrompt by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2144,6 +2143,10 @@ fun PluviaMain(
                 }
             }
 
+            // [S24]
+            app.gamenative.s24.download.MobileDataConsent.Dialog()
+            LaunchedEffect(Unit) { app.gamenative.s24.session.SessionGuard.reportInterrupted(context) }
+
             Box(modifier = Modifier.zIndex(10f)) {
                 BootingSplash(
                     visible = state.showBootingSplash,
@@ -2757,6 +2760,7 @@ fun preLaunchApp(
     val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
 
     CoroutineScope(Dispatchers.IO).launch {
+        app.gamenative.s24.session.SessionGuard.awaitReady() // [S24]
         // [S24] 직접 추가한 게임은 첫 실행 때 엔진을 판별해 설정한다. 바로 아래의 WebView/Wine 분기보다 먼저여야 한다.
         if (!bootToContainer) {
             S24State.setLastApp(context, appId)

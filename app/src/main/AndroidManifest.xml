@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_LOGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Bluetooth LE for the Steam Controller direct-BLE path (no Puck dongle). CONNECT only: the transport
          talks exclusively to a BONDED controller and never scans, so neither BLUETOOTH_SCAN nor location is
@@ -51,7 +53,7 @@
         android:extractNativeLibs="true"
         android:icon="${icon}"
         android:isGame="true"
-        android:label="S24 Launcher"
+        android:label="Y91"
         android:supportsRtl="true"
         android:largeHeap="true"
         android:theme="@style/Theme.Pluvia"
@@ -191,7 +193,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
-            android:label="S24 Launcher"
+            android:label="Y91"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -203,7 +205,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_alt"
-            android:label="S24 Launcher"
+            android:label="Y91"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -187,7 +187,7 @@ object StorageUtils {
         return result
     }
 
-    private const val PUBLIC_INSTALL_DIR_NAME = "GameNative"
+    private const val PUBLIC_INSTALL_DIR_NAME = "Y91"
 
     /**
      * Maps an app-specific dir (<volume>/Android/data/<pkg>/files) to a public install root

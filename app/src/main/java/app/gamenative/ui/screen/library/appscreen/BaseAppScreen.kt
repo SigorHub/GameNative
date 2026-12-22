@@ -869,7 +869,6 @@ abstract class BaseAppScreen {
         val configOptions = if (supportsContainerConfig()) {
             listOfNotNull(
                 getUseKnownConfigOption(context, libraryItem),
-                getOptimizeOption(context, libraryItem),
                 getBrowseCommunityConfigsOption(context, libraryItem),
                 getExportConfigOption(context, libraryItem),
                 getImportConfigOption(context, libraryItem),
@@ -1397,7 +1396,6 @@ abstract class BaseAppScreen {
             getRunContainerOption(context, libraryItem, onClickPlay)?.let { menuOptions.add(it) }
             getTestGraphicsOption(context, libraryItem, onTestGraphics)?.let { menuOptions.add(it) }
             getPlayWithDiagnosticsOption(context, libraryItem, onPlayWithDiagnostics)?.let { menuOptions.add(it) }
-            getAiDebugRunOption(context, libraryItem, onAiDebugRun)?.let { menuOptions.add(it) }
             getShareDiagnosticsOption(context, libraryItem)?.let { menuOptions.add(it) }
             getExportRunMetricsOption(context, libraryItem)?.let { menuOptions.add(it) }
             getResetContainerOption(context, libraryItem)?.let { menuOptions.add(it) }
@@ -1419,8 +1417,6 @@ abstract class BaseAppScreen {
         if (!libraryItem.isRecommended) {
             menuOptions.add(getFavoriteOption(libraryItem))
         }
-        menuOptions.add(getSubmitFeedbackOption(context, libraryItem))
-        menuOptions.add(getGetSupportOption(context))
 
         // Add any source-specific options
         menuOptions.addAll(getSourceSpecificMenuOptions(context, libraryItem, onEditContainer, onBack, onClickPlay, isInstalled))
@@ -2304,8 +2300,6 @@ abstract class BaseAppScreen {
                 onDismiss = { clearRestoreSaveBackupRequest(appId) },
             )
         }
-
-        LaunchedEffect(appId) { OptimizeController.surfaceCard(context, appId) }
 
         if (optimizeRequests[appId] == true) {
             OptimizeDialog(appId = appId, gameName = displayInfo.name, onDismiss = { optimizeRequests.remove(appId) })

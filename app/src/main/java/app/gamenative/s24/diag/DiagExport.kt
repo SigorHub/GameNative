@@ -56,6 +56,9 @@ object DiagExport {
                 zip.text("game.json", game(context, appId).toString(2))
                 zip.text("logcat.txt", CrashHandler.getAppLogs(LOGCAT_LINES))
                 wineLog(context, appId)?.let { log -> zip.file("wine.log") { copyTail(log, it) } }
+                // 앱이 통째로 꺼진 이유(안드로이드가 남긴 기록)
+                File(context.filesDir, "exit_info").listFiles().orEmpty().filter { it.isFile }
+                    .forEach { log -> zip.file("exit_info/${log.name}") { copyTail(log, it) } }
             }
             check(temp.renameTo(target)) { "rename failed" }
         } finally {
@@ -66,7 +69,7 @@ object DiagExport {
 
     private fun outputDir(context: Context): File {
         val documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        val shared = File(documents, "S24Launcher/Diag")
+        val shared = File(documents, "Y91/Diag")
         if (shared.isDirectory || shared.mkdirs()) return shared
         return File(context.getExternalFilesDir(null), "Diag").apply { mkdirs() }
     }

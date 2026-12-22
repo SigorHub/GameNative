@@ -348,7 +348,6 @@ fun SystemMenu(
         onDismiss()
     }
 
-    SupportersDialog(visible = showSupporters, onDismiss = { showSupporters = false })
     if (showThemeManager) {
         // Material pads small controls to a 48dp touch target; the focus outline is drawn on
         // those padded bounds, so without this it is larger than the control it surrounds.
@@ -674,36 +673,12 @@ fun SystemMenu(
                         )
 
                         SystemMenuItem(
-                            text = stringResource(R.string.support_title),
-                            icon = Icons.Default.SupportAgent,
-                            onClick = {
-                                onNavigateRoute(PluviaScreen.Support.route)
-                                onDismiss()
-                            },
-                            badge = SupportReplyWatcher.unread.value.isNotEmpty(),
-                        )
-
-                        SystemMenuItem(
                             text = stringResource(R.string.app_downloads),
                             icon = Icons.Default.Download,
                             onClick = {
                                 onDownloadsClick()
                                 onDismiss()
                             },
-                        )
-
-                        SystemMenuItem(
-                            text = stringResource(R.string.help_and_support),
-                            icon = Icons.AutoMirrored.Filled.Help,
-                            onClick = {
-                                uriHandler.openUri("https://discord.gg/2hKv4VfZfE")
-                            },
-                        )
-
-                        SystemMenuItem(
-                            text = stringResource(R.string.hall_of_fame),
-                            icon = Icons.AutoMirrored.Filled.StarHalf,
-                            onClick = { showSupporters = true },
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))

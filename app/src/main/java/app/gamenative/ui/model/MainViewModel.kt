@@ -417,6 +417,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun setLoadingDialogVisible(value: Boolean) {
+        app.gamenative.s24.download.BackgroundWork.preparing = value // [S24]
         _state.update { it.copy(loadingDialogVisible = value) }
     }
 
@@ -781,6 +782,7 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 Timber.tag("Exit").i("Exiting, getting feedback for appId: $appId")
+                app.gamenative.s24.session.SessionGuard.onExit(context, appId) // [S24]
                 bootAwaitingGameWindow = false
                 bootingSplashTimeoutJob?.cancel()
                 bootingSplashTimeoutJob = null
@@ -853,48 +855,8 @@ class MainViewModel @Inject constructor(
                     }
                 }
 
-                val aiOfferRequested = maybeOfferAiDebugRun(context, appId, sessionLengthMs)
-                if (aiOfferRequested) {
-                    return@launch
-                }
-
-                var feedbackRequested = false
-                try {
-                    // Show feedback for all stores except custom games.
-                    val feedbackGameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-                    if (feedbackGameSource != GameSource.CUSTOM_GAME) {
-                        val container = ContainerUtils.getContainer(context, appId)
-
-                        val shown = container.getExtra("discord_support_prompt_shown", "false") == "true"
-                        val configChanged = container.getExtra("config_changed", "false") == "true"
-                        if (!shown) {
-                            container.putExtra("discord_support_prompt_shown", "true")
-                            container.saveData()
-                            feedbackRequested = true
-                            _uiEvent.send(MainUiEvent.ShowGameFeedbackDialog(appId))
-                        }
-
-                        // Only show feedback if container config was changed before this game run
-                        if (configChanged) {
-                            // Clear the flag
-                            container.putExtra("config_changed", "false")
-                            container.saveData()
-                            // Show the feedback dialog
-                            feedbackRequested = true
-                            _uiEvent.send(MainUiEvent.ShowGameFeedbackDialog(appId))
-                        }
-                    } else {
-                        Timber.d("Custom game detected, not showing feedback")
-                    }
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to check/update feedback dialog state for $appId")
-                }
-
-                if (feedbackRequested) {
-                    pendingWarmPitch = appId to sessionLongEnough
-                } else if (sessionLongEnough && warmPitchAllowed()) {
-                    _uiEvent.send(MainUiEvent.ShowMembershipPitch(appId, "long_session"))
-                }
+                // [S24] no AI offer, feedback form or membership pitch after a game, only a hint when it failed.
+                app.gamenative.s24.session.SessionGuard.reportQuickExit(context, appId, gameWindowSeen, sessionLengthMs)
             } finally {
                 onComplete?.invoke()
             }

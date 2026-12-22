@@ -448,8 +448,15 @@ class SteamService : Service(), IChallengeUrlChanged {
         val hasWifiOrEthernet: Boolean get() = NetworkMonitor.hasWifiOrEthernet.value
 
         /** @return true if download may proceed; false if blocked (notifies user) */
-        private fun checkWifiOrNotify(): Boolean {
+        private fun checkWifiOrNotify(retry: () -> Unit): Boolean {
             if (PrefManager.downloadOnWifiOnly && !hasWifiOrEthernet) {
+                // [S24] on screen: ask, then start again. In the background: the notification below.
+                if (!autoStopWhenIdle) {
+                    app.gamenative.s24.download.MobileDataConsent.guard {
+                        CoroutineScope(Dispatchers.IO).launch { retry() }
+                    }
+                    return false
+                }
                 val svc = instance
                 if (svc != null) {
                     svc.notificationHelper.notify(svc.getString(R.string.download_no_wifi))
@@ -2336,7 +2343,7 @@ class SteamService : Service(), IChallengeUrlChanged {
             branch: String = "public",
             mode: SteamDownloadMode,
         ): DownloadInfo? {
-            if (!checkWifiOrNotify()) return null
+            if (!checkWifiOrNotify { downloadApp(appId, dlcAppIds, branch, mode) }) return null
             // A queued (auto-paused) entry being resumed keeps showing "Queued" until the
             // fresh DownloadInfo replaces it below, and depot resolution can take a moment;
             // re-seed its status now so the screen reflects the resume immediately.
@@ -2444,11 +2451,11 @@ class SteamService : Service(), IChallengeUrlChanged {
             val primaryUrl = "https://downloads.gamenative.app/$fileName"
             val fallbackUrl = "https://pub-9fcd5294bd0d4b85a9d73615bf98f3b5.r2.dev/$fileName"
             try {
-                fetchFile(primaryUrl, dest, onProgress)
+                app.gamenative.s24.download.BackgroundWork.hold { fetchFile(primaryUrl, dest, onProgress) } // [S24]
             } catch (e: Exception) {
                 Timber.w(e, "Primary download failed; retrying with fallback URL")
                 try {
-                    fetchFile(fallbackUrl, dest, onProgress)
+                    app.gamenative.s24.download.BackgroundWork.hold { fetchFile(fallbackUrl, dest, onProgress) } // [S24]
                 } catch (e2: Exception) {
                     dest.delete()
                     throw IOException(
@@ -2484,14 +2491,14 @@ class SteamService : Service(), IChallengeUrlChanged {
         ) = parentScope.asyncIsolated {
             Timber.i("imagefs will be downloaded")
             if (variant == Container.BIONIC) {
-                val dest = File(instance!!.filesDir, "imagefs_bionic.txz")
+                val dest = File(context.filesDir, "imagefs_bionic.txz") // [S24] works without a running service
                 Timber.d("Downloading imagefs_bionic to " + dest.toString())
                 fetchFileWithFallback("imagefs_bionic.txz", dest, context, onDownloadProgress)
             } else {
-                Timber.d("Downloading imagefs_gamenative to " + File(instance!!.filesDir, "imagefs_gamenative.txz"));
+                Timber.d("Downloading imagefs_gamenative to " + File(context.filesDir, "imagefs_gamenative.txz"));
                 fetchFileWithFallback(
                     "imagefs_gamenative.txz",
-                    File(instance!!.filesDir, "imagefs_gamenative.txz"),
+                    File(context.filesDir, "imagefs_gamenative.txz"),
                     context,
                     onDownloadProgress,
                 )
@@ -2504,7 +2511,7 @@ class SteamService : Service(), IChallengeUrlChanged {
             context: Context,
         ) = parentScope.asyncIsolated {
             Timber.i("imagefs will be downloaded")
-            val dest = File(instance!!.filesDir, "imagefs_patches_gamenative.tzst")
+            val dest = File(context.filesDir, "imagefs_patches_gamenative.tzst")
             Timber.d("Downloading imagefs_patches_gamenative.tzst to " + dest.toString())
             fetchFileWithFallback("imagefs_patches_gamenative.tzst", dest, context, onDownloadProgress)
         }
@@ -2528,7 +2535,7 @@ class SteamService : Service(), IChallengeUrlChanged {
             context: Context,
         ) = parentScope.asyncIsolated {
             Timber.i("imagefs will be downloaded")
-            val dest = File(instance!!.filesDir, "steam.tzst")
+            val dest = File(context.filesDir, "steam.tzst")
             Timber.d("Downloading steam.tzst to " + dest.toString())
             fetchFileWithFallback("steam.tzst", dest, context, onDownloadProgress)
         }
@@ -2722,7 +2729,12 @@ class SteamService : Service(), IChallengeUrlChanged {
         ): DownloadInfo? {
             val appDirPath = getAppDirPath(appId)
 
-            if (!checkWifiOrNotify()) return null
+            if (!checkWifiOrNotify {
+                    downloadApp(appId, downloadableDepots, userSelectedDlcAppIds, branch, containerLanguage, mode, installedGids)
+                }
+            ) {
+                return null
+            }
             if (downloadJobs.containsKey(appId)) return getAppDownloadInfo(appId)
             Timber.d("depots is empty? " + downloadableDepots.isEmpty())
             if (downloadableDepots.isEmpty()) return null
@@ -3969,8 +3981,13 @@ class SteamService : Service(), IChallengeUrlChanged {
         // Add helper to detect if any downloads or cloud sync are in progress
         fun hasActiveOperations(): Boolean {
             val anySyncInProgress = syncInProgressApps.values.any { it.get() }
-            return anySyncInProgress || downloadJobs.values.any { it.getProgress() < 1f }
+            // [S24] runtime downloads and launch preparation also keep the service alive.
+            return anySyncInProgress || downloadJobs.values.any { it.getProgress() < 1f } ||
+                app.gamenative.s24.download.BackgroundWork.active
         }
+
+        /** [S24] Downloads that are moving now, not the queued or paused ones. */
+        fun hasRunningDownloads(): Boolean = downloadJobs.values.any { it.isActive() && it.getProgress() < 1f }
 
         // Should service auto-stop when idle (backgrounded)?
         var autoStopWhenIdle: Boolean = false

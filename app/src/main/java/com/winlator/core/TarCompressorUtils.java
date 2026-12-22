@@ -227,7 +227,7 @@ public abstract class TarCompressorUtils {
                     else {
                         if (file.exists() && !file.isDirectory()) file.delete();
                         try (BufferedOutputStream outStream = new BufferedOutputStream(new FileOutputStream(file), StreamUtils.BUFFER_SIZE)) {
-                            if (!StreamUtils.copy(tar, outStream)) return false;
+                            if (!PathRebase.copy(tar, outStream, entry.getSize())) return false; // [S24]
                         }
                     }
                 }

@@ -1198,7 +1198,7 @@ class SteamAppScreen : BaseAppScreen() {
                 scope.launch {
                     showMoveDialog = true
                     StorageUtils.moveGamesFromOldPath(
-                        Paths.get(Environment.getExternalStorageDirectory().absolutePath, "GameNative", "Steam").pathString,
+                        Paths.get(Environment.getExternalStorageDirectory().absolutePath, "Y91", "Steam").pathString,
                         oldGamesDirectory,
                         onProgressUpdate = { currentFile, fileProgress, movedFiles, totalFiles ->
                             current = currentFile

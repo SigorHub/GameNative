@@ -28,7 +28,7 @@ class NotificationHelper @Inject constructor(@ApplicationContext appContext: Con
 
     companion object {
         private const val CHANNEL_ID = "pluvia_foreground_service"
-        private const val CHANNEL_NAME = "GameNative Foreground Service"
+        private const val CHANNEL_NAME = "Y91"
         private const val GROUP_KEY = "app.gamenative.services"
 
         const val NOTIFICATION_ID_STEAM = 1

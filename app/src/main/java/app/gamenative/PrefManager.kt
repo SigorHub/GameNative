@@ -1180,12 +1180,12 @@ object PrefManager {
     var libraryTabs: List<LibraryTab>
         get() = LibraryTab.normalizeVisibleTabs(
             getPref(LIBRARY_TAB_PREFERENCES, ""),
-            LibraryTab.entries.toList(),
+            LibraryTab.visibleEntries,
         )
         set(value) {
             val normalized = LibraryTab.normalizeVisibleTabs(
                 LibraryTab.serializeVisibleTabs(value),
-                LibraryTab.entries.toList(),
+                LibraryTab.visibleEntries,
             )
             setPref(LIBRARY_TAB_PREFERENCES, LibraryTab.serializeVisibleTabs(normalized))
         }
@@ -1662,21 +1662,21 @@ object PrefManager {
     // Show the day's game recommendation on the booting splash when no sponsor card is eligible
     private val BOOT_SCREEN_RECOMMENDATIONS_ENABLED = booleanPreferencesKey("boot_screen_recommendations_enabled")
     var bootScreenRecommendationsEnabled: Boolean
-        get() = getPref(BOOT_SCREEN_RECOMMENDATIONS_ENABLED, false)
+        get() = false // [S24]
         set(value) {
             setPref(BOOT_SCREEN_RECOMMENDATIONS_ENABLED, value)
         }
 
     private val BOOT_SCREEN_ADS_ENABLED = booleanPreferencesKey("boot_screen_ads_enabled")
     var bootScreenAdsEnabled: Boolean
-        get() = getPref(BOOT_SCREEN_ADS_ENABLED, true)
+        get() = false // [S24]
         set(value) {
             setPref(BOOT_SCREEN_ADS_ENABLED, value)
         }
 
     private val HIDE_AI_FEATURES = booleanPreferencesKey("hide_ai_features")
     var hideAiFeatures: Boolean
-        get() = getPref(HIDE_AI_FEATURES, false)
+        get() = true // [S24]
         set(value) {
             setPref(HIDE_AI_FEATURES, value)
         }
@@ -1684,7 +1684,7 @@ object PrefManager {
     // Show game recommendations in library
     private val SHOW_RECOMMENDATIONS = booleanPreferencesKey("show_recommendations")
     var showRecommendations: Boolean
-        get() = getPref(SHOW_RECOMMENDATIONS, true)
+        get() = false // [S24]
         set(value) {
             setPref(SHOW_RECOMMENDATIONS, value)
         }
@@ -1756,11 +1756,15 @@ object PrefManager {
 
     // Whether to download games only over Wi-Fi.
     private val DOWNLOAD_ON_WIFI_ONLY = booleanPreferencesKey("download_on_wifi_only")
-    var downloadOnWifiOnly: Boolean
+    var downloadOnWifiOnlySetting: Boolean
         get() = getPref(DOWNLOAD_ON_WIFI_ONLY, true)
         set(value) {
             setPref(DOWNLOAD_ON_WIFI_ONLY, value)
         }
+
+    // [S24] what the download code checks: false once the user agreed to use mobile data.
+    val downloadOnWifiOnly: Boolean
+        get() = downloadOnWifiOnlySetting && !app.gamenative.s24.download.MobileDataConsent.granted
 
     // Maximum number of concurrent downloads (8=slow, 16=medium, 24=fast, 32=blazing)
     private val DOWNLOAD_SPEED = intPreferencesKey("download_speed")

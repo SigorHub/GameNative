@@ -10,12 +10,22 @@ object S24State {
     private const val FILE = "s24_state"
     private const val KEY_LAST_APP = "lastAppId"
     private const val WINE_PREFIX = "wine:"
+    private const val KEY_SESSION = "activeSession"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     fun setLastApp(context: Context, appId: String) = prefs(context).edit().putString(KEY_LAST_APP, appId).apply()
 
     fun lastApp(context: Context): String? = prefs(context).getString(KEY_LAST_APP, null)
+
+    /** 지금 켜져 있는 게임. 앱이 켜질 때 값이 남아 있으면 지난번에 게임 도중 꺼진 것이다. */
+    fun activeSession(context: Context): String? = prefs(context).getString(KEY_SESSION, null)
+
+    // 바로 뒤에 앱이 죽을 수 있으므로 apply가 아니라 commit으로 남긴다.
+    @android.annotation.SuppressLint("ApplySharedPref")
+    fun setActiveSession(context: Context, appId: String?) {
+        prefs(context).edit().putString(KEY_SESSION, appId).commit()
+    }
 
     /** 다음 실행부터 WebView 대신 Wine으로 돌린다. */
     fun requestWine(context: Context, appId: String) = prefs(context).edit().putBoolean(WINE_PREFIX + appId, true).apply()

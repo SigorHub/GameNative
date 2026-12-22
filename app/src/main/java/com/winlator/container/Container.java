@@ -1466,7 +1466,9 @@ public class Container {
     public static String getFallbackCPUListWoW64() {
         String cpuList = "";
         int numProcessors = Runtime.getRuntime().availableProcessors();
-        for (int i = numProcessors / 2; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "")+i;
+        // [S24] Snapdragon 8 Gen 3 has only 2 little cores, so 32-bit games get the other 6 instead of half.
+        boolean gen3 = android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.SOC_MODEL.startsWith("SM8650");
+        for (int i = gen3 ? 2 : numProcessors / 2; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "")+i;
         return cpuList;
     }
 

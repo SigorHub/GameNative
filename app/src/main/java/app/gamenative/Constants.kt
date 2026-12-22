@@ -34,7 +34,7 @@ object Constants {
     }
 
     object Misc {
-        const val GITHUB_LINK = "https://github.com/utkarshdalal/GameNative"
+        const val GITHUB_LINK = "https://github.com/SigorHub/GameNative" // [Y91] source of this build
         const val PRIVACY_LINK = "https://github.com/utkarshdalal/GameNative/tree/master/PrivacyPolicy"
         const val UPDATE_CHECK_URL = "https://api.gamenative.app/api/update-check"
     }

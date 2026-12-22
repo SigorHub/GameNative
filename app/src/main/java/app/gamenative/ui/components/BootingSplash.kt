@@ -135,14 +135,12 @@ fun BootingSplash(
             context.getString(R.string.game_launch_tip_7),
             context.getString(R.string.game_launch_tip_8),
             context.getString(R.string.game_launch_tip_9, context.getString(R.string.option_open_container)),
-            context.getString(R.string.game_launch_tip_10),
             context.getString(R.string.game_launch_tip_11),
             context.getString(R.string.game_launch_tip_12),
             context.getString(R.string.game_launch_tip_13),
             context.getString(R.string.game_launch_tip_14),
             context.getString(R.string.game_launch_tip_15),
             context.getString(R.string.game_launch_tip_16),
-            context.getString(R.string.game_launch_tip_17),
             context.getString(R.string.game_launch_tip_18),
             context.getString(R.string.game_launch_tip_19),
             context.getString(R.string.game_launch_tip_20),
@@ -386,7 +384,7 @@ fun BootingSplash(
                 ) {
                     // Glow layer (blurred behind)
                     Text(
-                        text = "GameNative",
+                        text = "Y91",
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 36.sp,
@@ -401,7 +399,7 @@ fun BootingSplash(
 
                     // Main logo text
                     Text(
-                        text = "GameNative",
+                        text = "Y91",
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 36.sp,

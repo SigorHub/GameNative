@@ -39,6 +39,29 @@ class RegFile private constructor(private val lines: MutableList<String>) {
         lines.add(at, entry)
     }
 
+    /** [key]와 그 아래 키를 모두 원문 그대로 꺼낸다. 없으면 null. */
+    fun exportTree(key: String): String? =
+        treeSections(key).flatMap { lines.subList(it.first, it.last) }.ifEmpty { null }?.joinToString("\n")
+
+    /** [key]와 그 아래 키를 지우고 [text]로 바꾼다. */
+    fun replaceTree(key: String, text: String) {
+        treeSections(key).asReversed().forEach { lines.subList(it.first, it.last).clear() }
+        if (lines.lastOrNull().isNullOrEmpty().not()) lines.add("")
+        lines.addAll(text.split("\n"))
+    }
+
+    private fun treeSections(key: String): List<Section> {
+        val exact = "[${escape(key)}]"
+        val below = "[${escape(key)}\\\\"
+        return lines.indices
+            .filter { lines[it].startsWith(exact, ignoreCase = true) || lines[it].startsWith(below, ignoreCase = true) }
+            .map { first ->
+                var last = first + 1
+                while (last < lines.size && !lines[last].startsWith("[")) last++
+                Section(first, last)
+            }
+    }
+
     fun toText(): String = lines.joinToString("\n", postfix = "\n")
 
     fun writeTo(file: File) {

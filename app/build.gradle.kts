@@ -65,7 +65,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.s24ulaunch" // [S24] never change after the first install
+        applicationId = "app.y91gamebox" // [Y91] same length as app.gamenative on purpose, see PathRebase. Never change after the first install.
 
         minSdk = 26
 

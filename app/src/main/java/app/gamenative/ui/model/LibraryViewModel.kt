@@ -462,6 +462,12 @@ class LibraryViewModel @Inject constructor(
     )
 
     private fun refreshRecommendationHero() {
+        // [S24] no recommendations, so nothing is fetched for them.
+        if (!PrefManager.showRecommendations) {
+            cachedRecLoading = false
+            heroResolved = true
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val hero = RecommendationRepository.getHero(context)
             val daySeed = System.currentTimeMillis() / (24L * 60 * 60 * 1000)

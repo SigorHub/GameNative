@@ -429,27 +429,6 @@ fun SettingsGroupInterface(
             },
         )
 
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.settings_interface_show_recommendations_title)) },
-            subtitle = { Text(text = stringResource(R.string.settings_interface_show_recommendations_subtitle)) },
-            state = showRecommendations,
-            onCheckedChange = { enabled ->
-                showRecommendations = enabled
-                PrefManager.showRecommendations = enabled
-                PluviaApp.events.emit(AndroidEvent.RecommendationToggleChanged)
-                if (PrefManager.usageAnalyticsEnabled) {
-                    com.posthog.PostHog.capture(
-                        event = "\$set",
-                        properties = mapOf("\$set" to mapOf("recommendation_enabled" to enabled)),
-                    )
-                    if (!enabled) {
-                        com.posthog.PostHog.capture("recommendation_disabled")
-                    }
-                }
-            },
-        )
-
         var showHiddenGamesByDefault by rememberSaveable { mutableStateOf(PrefManager.showHiddenGamesByDefault) }
         SettingsSwitch(
             colors = settingsTileColorsAlt(),
@@ -460,42 +439,6 @@ fun SettingsGroupInterface(
                 showHiddenGamesByDefault = it
                 PrefManager.showHiddenGamesByDefault = it
                 PluviaApp.events.emit(AndroidEvent.HiddenGamesSettingChanged(showHiddenGamesByDefault = it))
-            },
-        )
-
-        var hideAiFeatures by rememberSaveable { mutableStateOf(PrefManager.hideAiFeatures) }
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.settings_hide_ai_title)) },
-            subtitle = { Text(text = stringResource(R.string.settings_hide_ai_subtitle)) },
-            state = hideAiFeatures,
-            onCheckedChange = {
-                hideAiFeatures = it
-                PrefManager.hideAiFeatures = it
-            },
-        )
-
-        var bootScreenAds by rememberSaveable { mutableStateOf(PrefManager.bootScreenAdsEnabled) }
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.settings_info_boot_ads_title)) },
-            subtitle = { Text(text = stringResource(R.string.settings_info_boot_ads_subtitle)) },
-            state = bootScreenAds,
-            onCheckedChange = {
-                bootScreenAds = it
-                PrefManager.bootScreenAdsEnabled = it
-            },
-        )
-
-        var bootScreenRecs by rememberSaveable { mutableStateOf(PrefManager.bootScreenRecommendationsEnabled) }
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.settings_info_boot_recs_title)) },
-            subtitle = { Text(text = stringResource(R.string.settings_info_boot_recs_subtitle)) },
-            state = bootScreenRecs,
-            onCheckedChange = {
-                bootScreenRecs = it
-                PrefManager.bootScreenRecommendationsEnabled = it
             },
         )
 
@@ -524,7 +467,7 @@ fun SettingsGroupInterface(
                 val selectedTab = configurableLibraryTabs[index]
                 val selectedTabs = libraryTabs.toMutableSet()
                 if (!selectedTabs.add(selectedTab)) selectedTabs.remove(selectedTab)
-                libraryTabs = LibraryTab.entries.filter {
+                libraryTabs = LibraryTab.visibleEntries.filter {
                     it !in LibraryTab.configurableEntries || it in selectedTabs
                 }
                 PrefManager.libraryTabs = libraryTabs
@@ -618,7 +561,7 @@ fun SettingsGroupInterface(
         modifier = Modifier.background(Color.Transparent),
         title = { Text(text = stringResource(R.string.settings_downloads_title)) },
     ) {
-        var wifiOnlyDownload by rememberSaveable { mutableStateOf(PrefManager.downloadOnWifiOnly) }
+        var wifiOnlyDownload by rememberSaveable { mutableStateOf(PrefManager.downloadOnWifiOnlySetting) }
         SettingsSwitch(
             colors = settingsTileColorsAlt(),
             title = { Text(text = stringResource(R.string.settings_interface_wifi_only_title)) },
@@ -626,7 +569,7 @@ fun SettingsGroupInterface(
             state = wifiOnlyDownload,
             onCheckedChange = {
                 wifiOnlyDownload = it
-                PrefManager.downloadOnWifiOnly = it
+                PrefManager.downloadOnWifiOnlySetting = it
             },
         )
 
