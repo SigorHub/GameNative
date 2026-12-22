@@ -35,15 +35,17 @@ class Y91CoreTest {
     fun optimizePreserves195To9AspectRatioWhenSteppingDown() {
         val tuning = Tuning("1950x900", 60, FEXCorePreset.PERFORMANCE)
         val summary = SessionSummary(
+            tuning = tuning,
             seconds = 300,
             avgFps = 40f,
             low1Fps = 30f,
             first5Fps = 42f,
             last5Fps = 39f,
             gpuPct = 95,
-            maxBatteryC = 39f,
+            cpuPct = 50,
             maxHeadroom = 0.7f,
-            tuning = tuning,
+            maxBatteryC = 39f,
+            at = 0L,
         )
         val step = OptimizeRules.next(Goal.PERFORMANCE, summary, Engine.UNITY, emptySet())
         assertNotNull(step)
