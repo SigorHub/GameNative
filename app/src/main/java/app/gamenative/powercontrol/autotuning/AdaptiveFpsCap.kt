@@ -1,5 +1,7 @@
 package app.gamenative.powercontrol.autotuning
 
+import app.gamenative.s24.session.FpsPolicy
+
 /**
  * A single move of the effective FPS cap along the ladder.
  *
@@ -77,16 +79,12 @@ class AdaptiveFpsCap {
         val BACKOFF_CYCLES = listOf(300, 600, 1200)
 
         /**
-         * Rungs for a user cap, highest first. Rounded quarters, deduplicated, and never
-         * below [MIN_CAP_FPS].
+         * Rungs for a user cap, highest first, and never below [MIN_CAP_FPS].
+         * [S24] 단계는 [FpsPolicy]가 정한다.
          */
         fun ladderFor(userCapFps: Int): List<Int> {
             if (userCapFps < MIN_CAP_FPS) return emptyList()
-            return listOf(
-                userCapFps,
-                Math.round(userCapFps * 3f / 4f),
-                Math.round(userCapFps / 2f),
-            ).distinct().filter { it >= MIN_CAP_FPS }
+            return FpsPolicy.ladder(userCapFps)
         }
     }
 
