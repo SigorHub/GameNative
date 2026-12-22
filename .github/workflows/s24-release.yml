@@ -75,6 +75,12 @@ jobs:
       - name: Set version code
         run: echo "S24_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
+      # The name shown in the app. The credit, source and privacy lines keep naming GameNative.
+      - name: Set app name
+        run: |
+          sed -i '/settings_info_/!s/GameNative/Y91/g' app/src/main/res/values*/strings.xml
+          grep -q '<string name="app_name">Y91</string>' app/src/main/res/values/strings.xml
+
       - name: Build bundle
         run: |
           # The secrets plugin stops without this file. No API keys are used here.
@@ -99,14 +105,14 @@ jobs:
             --output="$RUNNER_TEMP/out.apks" \
             --ks="$RUNNER_TEMP/s24.p12" --ks-key-alias="$ALIAS" \
             --ks-pass="file:$RUNNER_TEMP/s24.pass" --key-pass="file:$RUNNER_TEMP/s24.pass"
-          unzip -p "$RUNNER_TEMP/out.apks" universal.apk > "s24-launcher-$S24_VERSION_NAME.apk"
+          unzip -p "$RUNNER_TEMP/out.apks" universal.apk > "y91-$S24_VERSION_NAME.apk"
 
       - name: Verify package and signature
         if: ${{ !inputs.compile_only }}
         env:
           EXPECTED: ${{ vars.S24_CERT_SHA256 }}
         run: |
-          APK="s24-launcher-$S24_VERSION_NAME.apk"
+          APK="y91-$S24_VERSION_NAME.apk"
           TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           "${TOOLS}apksigner" verify --print-certs "$APK" | tee certs.txt
           ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | head -1)
@@ -114,15 +120,15 @@ jobs:
           [ -n "$ACTUAL" ] && [ "$ACTUAL" = "$WANT" ] || { echo "::error::APK is signed with another key"; exit 1; }
           "${TOOLS}aapt2" dump badging "$APK" > badging.txt
           head -1 badging.txt
-          grep -q "^package: name='app.s24ulaunch' versionCode='$S24_VERSION_CODE' versionName='$S24_VERSION_NAME'" badging.txt
+          grep -q "^package: name='app.y91gamebox' versionCode='$S24_VERSION_CODE' versionName='$S24_VERSION_NAME'" badging.txt
           grep -q "^targetSdkVersion:'28'" badging.txt
 
       - name: Publish release
         if: ${{ !inputs.compile_only }}
         run: |
-          APK="s24-launcher-$S24_VERSION_NAME.apk"
+          APK="y91-$S24_VERSION_NAME.apk"
           sha256sum "$APK" > SHA256SUMS
           gh release create "v$S24_VERSION_NAME" "$APK" SHA256SUMS \
             --target "$GITHUB_SHA" \
-            --title "S24 Launcher $S24_VERSION_NAME" \
+            --title "Y91 $S24_VERSION_NAME" \
             --notes "Personal build based on GameNative v1.4.2 (GPL-3.0). Not an official GameNative release."

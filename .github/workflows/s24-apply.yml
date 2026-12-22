@@ -1,0 +1,31 @@
+name: S24 Apply
+
+# Unpacks s24-inbox/src.zip over the source tree and commits the result as normal files.
+on:
+  push:
+    branches: [s24/main]
+    paths: ['s24-inbox/src.zip']
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack and commit
+        run: |
+          if unzip -Z1 s24-inbox/src.zip | grep -vE '^app/[A-Za-z0-9_./-]+$' || unzip -Z1 s24-inbox/src.zip | grep -F '..'; then
+            echo "::error::only files under app/ are accepted"; exit 1
+          fi
+          unzip -o s24-inbox/src.zip
+          git rm -q --cached s24-inbox/src.zip
+          rm -rf s24-inbox
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app
+          git commit -m "Apply source update"
+          git push
+          git show --stat --oneline HEAD | tee -a "$GITHUB_STEP_SUMMARY"
