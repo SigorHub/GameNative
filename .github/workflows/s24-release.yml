@@ -77,6 +77,8 @@ jobs:
 
       - name: Build bundle
         run: |
+          # The secrets plugin stops without this file. No API keys are used here.
+          touch local.properties
           chmod +x gradlew
           ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:bundleLegacyRelease
           ./gradlew --stop
