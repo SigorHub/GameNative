@@ -1,0 +1,119 @@
+name: S24 Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, for example 0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: s24-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      S24_VERSION_NAME: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      # Fail in seconds, not after a full build.
+      - name: Check inputs and secrets
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          EXPECTED: ${{ vars.S24_CERT_SHA256 }}
+        run: |
+          [[ "$S24_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 0.1.0"; exit 1; }
+          [ -n "$KEYSTORE" ] || { echo "::error::secret KEYSTORE is missing"; exit 1; }
+          [ -n "$KEYSTORE_PASSWORD" ] || { echo "::error::secret KEYSTORE_PASSWORD is missing"; exit 1; }
+          [ -n "$EXPECTED" ] || { echo "::error::variable S24_CERT_SHA256 is missing"; exit 1; }
+          if gh release view "v$S24_VERSION_NAME" >/dev/null 2>&1; then
+            echo "::error::release v$S24_VERSION_NAME already exists"; exit 1
+          fi
+          printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 --decode > "$RUNNER_TEMP/s24.p12"
+          keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/s24.p12" -storepass:env KEYSTORE_PASSWORD > "$RUNNER_TEMP/ks.txt" \
+            || { echo "::error::the keystore does not open with KEYSTORE_PASSWORD"; exit 1; }
+          ACTUAL=$(sed -n 's/^[[:space:]]*SHA256: //p' "$RUNNER_TEMP/ks.txt" | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          WANT=$(printf '%s' "$EXPECTED" | tr -d ': \r\n' | tr 'A-F' 'a-f')
+          [ "$ACTUAL" = "$WANT" ] || { echo "::error::keystore certificate is not S24_CERT_SHA256"; exit 1; }
+          rm -f "$RUNNER_TEMP/s24.p12" "$RUNNER_TEMP/ks.txt"
+
+      - name: Free disk space and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo fallocate -l 8G /mnt/swapfile.ci
+          sudo chmod 600 /mnt/swapfile.ci
+          sudo mkswap /mnt/swapfile.ci
+          sudo swapon /mnt/swapfile.ci
+          df -h /
+          free -m
+
+      - uses: actions/checkout@v4
+      - name: Check out leveldb and snappy submodules
+        run: git submodule update --init --recursive iq80-leveldb/upstream snappy-java/upstream
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set version code
+        run: echo "S24_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Build bundle
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:bundleLegacyRelease
+          ./gradlew --stop
+
+      - name: Build signed APK
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 --decode > "$RUNNER_TEMP/s24.p12"
+          printf '%s' "$KEYSTORE_PASSWORD" > "$RUNNER_TEMP/s24.pass"
+          trap 'rm -f "$RUNNER_TEMP/s24.p12" "$RUNNER_TEMP/s24.pass"' EXIT
+          ALIAS=$(keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/s24.p12" -storepass:env KEYSTORE_PASSWORD | sed -n 's/^Alias name: //p' | head -1)
+          java -jar tools/bundletool-all-1.17.2.jar build-apks --mode=universal \
+            --bundle=app/build/outputs/bundle/legacyRelease/app-legacy-release.aab \
+            --output="$RUNNER_TEMP/out.apks" \
+            --ks="$RUNNER_TEMP/s24.p12" --ks-key-alias="$ALIAS" \
+            --ks-pass="file:$RUNNER_TEMP/s24.pass" --key-pass="file:$RUNNER_TEMP/s24.pass"
+          unzip -p "$RUNNER_TEMP/out.apks" universal.apk > "s24-launcher-$S24_VERSION_NAME.apk"
+
+      - name: Verify package and signature
+        env:
+          EXPECTED: ${{ vars.S24_CERT_SHA256 }}
+        run: |
+          APK="s24-launcher-$S24_VERSION_NAME.apk"
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "${TOOLS}apksigner" verify --print-certs "$APK" | tee certs.txt
+          ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | head -1)
+          WANT=$(printf '%s' "$EXPECTED" | tr -d ': \r\n' | tr 'A-F' 'a-f')
+          [ -n "$ACTUAL" ] && [ "$ACTUAL" = "$WANT" ] || { echo "::error::APK is signed with another key"; exit 1; }
+          "${TOOLS}aapt2" dump badging "$APK" > badging.txt
+          head -1 badging.txt
+          grep -q "^package: name='app.s24ulaunch' versionCode='$S24_VERSION_CODE' versionName='$S24_VERSION_NAME'" badging.txt
+          grep -q "^targetSdkVersion:'28'" badging.txt
+
+      - name: Publish release
+        run: |
+          APK="s24-launcher-$S24_VERSION_NAME.apk"
+          sha256sum "$APK" > SHA256SUMS
+          gh release create "v$S24_VERSION_NAME" "$APK" SHA256SUMS \
+            --target "$GITHUB_SHA" \
+            --title "S24 Launcher $S24_VERSION_NAME" \
+            --notes "Personal build based on GameNative v1.4.2 (GPL-3.0). Not an official GameNative release."
