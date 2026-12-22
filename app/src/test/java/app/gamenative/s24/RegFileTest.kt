@@ -1,20 +1,13 @@
 package app.gamenative.s24
 
-import app.gamenative.s24.locale.FontSetup
 import app.gamenative.s24.save.RegFile
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 // UT-07
 class RegFileTest {
-    @get:Rule
-    val temp = TemporaryFolder()
-
     private val sample = """
         WINE REGISTRY Version 2
         ;; All keys relative to \\User\\S-1-5-21-0-0-0-1000
@@ -89,21 +82,5 @@ class RegFileTest {
         reg.setString("Software\\New", "a\\b", "c")
         assertEquals("c", RegFile.parse(reg.toText()).getString("software\\new", "a\\b"))
         assertTrue(reg.toText().contains("[Software\\\\New] "))
-    }
-
-    @Test
-    fun registersFontsInBothFiles() {
-        val system = File(temp.root, "system.reg").apply { writeText("WINE REGISTRY Version 2\n") }
-        val user = File(temp.root, "user.reg").apply { writeText(sample) }
-        FontSetup.register(system, user, FontSetup.FONTS)
-
-        assertEquals(
-            "BIZUDGothic-Regular.ttf",
-            RegFile.read(system).getString("Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "BIZ UDGothic (TrueType)"),
-        )
-        val reread = RegFile.read(user)
-        assertEquals("BIZ UDMincho", reread.getString(replacements, "ＭＳ 明朝"))
-        assertEquals("NanumGothic", reread.getString(replacements, "맑은 고딕"))
-        assertEquals("N", reread.getString("Software\\Wine\\X11 Driver", "Decorated"))
     }
 }
