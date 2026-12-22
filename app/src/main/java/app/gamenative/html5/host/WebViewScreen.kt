@@ -96,6 +96,7 @@ import app.gamenative.html5.diag.Html5ProbeWebView
 import app.gamenative.html5.profile.EnginePackId
 import app.gamenative.utils.DebugReportUtils
 import app.gamenative.data.GameSource
+import app.gamenative.s24.session.S24WebViewGuard
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -876,6 +877,11 @@ fun WebViewScreen(
     }
 
     rememberHtml5FpsCounter(isPerformanceHudEnabled, context, webView, webViewFps)
+
+    // [S24] 60Hz 요청과 시작 실패 안내
+    if (profile?.engine == EnginePackId.RMMV) {
+        S24WebViewGuard(appId, webView, pageRequested = saveSyncInboundComplete, exitSession = exitSession)
+    }
 
     var debugProbeDone by remember(appId) { mutableStateOf(false) }
 
