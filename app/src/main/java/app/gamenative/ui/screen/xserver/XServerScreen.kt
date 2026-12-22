@@ -6347,7 +6347,7 @@ private suspend fun setupWineSystemFiles(
 
     WineStartMenuCreator.create(context, container)
     WineUtils.createDosdevicesSymlinks(context, container)
-    if (FontSetup.ensure(context, container)) containerDataChanged = true // [S24]
+    if (FontSetup.ensure(container)) containerDataChanged = true // [S24]
 
     // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
