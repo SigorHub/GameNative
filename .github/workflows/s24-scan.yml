@@ -18,13 +18,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/x" && cd "$RUNNER_TEMP/x"
           base=https://downloads.gamenative.app
           fetch() { curl -fsSL --retry 2 -o "$1" "$base/$1" || echo "missing $1"; }
-          for f in imagefs_bionic.txz proton-9.0-arm64ec.txz steam-androidarm64-20260709.tzst lsteamclient-arm64ec-proton9.tzst; do fetch "$f" & done
+          for f in gamescope-gamenative-20261205.1.tzst steamhost-20261204.tzst experimental-drm-20261029.tzst steam-token.tzst lsteamclient-arm64ec-proton11.tzst neuralscale-1.tzst; do fetch "$f" & done
           curl -fsSL -o component-manifest.json "$base/component-manifest.json" || true
+          curl -fsSL -o app-manifest.json https://raw.githubusercontent.com/utkarshdalal/GameNative/refs/heads/master/manifest.json || true
+          url=$(cat component-manifest.json app-manifest.json | grep -oE 'https?://[^"]*' | grep -iE 'proton-?11\.0-2-arm64ec' | sort -V | tail -1)
+          echo "proton url: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$url" ]; then curl -fsSL -o proton11.wcp "$url"; fi
           wait
           src="$GITHUB_WORKSPACE/app/src"
           unpack() { d="out/$2"; mkdir -p "$d"; case "$1" in *.txz|*.xz) tar -xJf "$1" -C "$d" ;; *.tzst) tar --zstd -xf "$1" -C "$d" ;; esac 2>/dev/null || echo "unpack failed $1"; }
           for f in *.txz *.tzst; do unpack "$f" "$f" & done
           find "$src/main/assets" "$src/legacy/assets" -name '*.tzst' ! -name 'container_pattern*' | while read -r f; do unpack "$f" "assets/$(basename "$f")"; done
+          if [ -f proton11.wcp ]; then mkdir -p out/proton11 && { tar -xJf proton11.wcp -C out/proton11 2>/dev/null || tar --zstd -xf proton11.wcp -C out/proton11 || echo "proton unpack failed"; }; fi
           wait
           cp -r "$src/main/jniLibs" "$src/legacy/jniLibs" out/ 2>/dev/null || true
           {
@@ -34,6 +39,12 @@ jobs:
             while read -r f; do
               printf '%s | %s\n' "${f#out/}" "$(grep -aoE '[[:print:]]*app\.gamenative[[:print:]]*' "$f" | sort -u | head -4 | cut -c1-130 | paste -sd'~')"
             done < hits.txt | head -220
+            echo "--- other app private paths"
+            grep -rlaE --no-messages '/data/(data|user/0)/[a-z]' out | sort | grep -vxFf hits.txt | head -60 | while read -r f; do
+              printf '%s | %s\n' "${f#out/}" "$(grep -aoE '/data/(data|user/0)/[[:print:]]*' "$f" | sort -u | head -3 | cut -c1-110 | paste -sd'~')"
+            done
+            echo "--- libredirect-bionic"
+            strings -n 5 out/assets/redirect.tzst/usr/lib/libredirect-bionic.so | grep -E 'data|/|winlator|native' | head -60
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo '--- manifest'; head -c 6000 component-manifest.json || true
