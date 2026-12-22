@@ -1,0 +1,69 @@
+name: S24 Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s24-test
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out leveldb and snappy submodules
+        run: git submodule update --init --recursive iq80-leveldb/upstream snappy-java/upstream
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+
+      # The S24 tests, plus the upstream tests for the code they build on.
+      - name: Run unit tests
+        run: |
+          touch local.properties
+          chmod +x gradlew
+          ./gradlew :app:testLegacyDebugUnitTest \
+            --tests 'app.gamenative.s24.*' \
+            --tests 'app.gamenative.html5.fingerprint.*' \
+            --tests 'app.gamenative.inputcontrols.*' \
+            --tests 'app.gamenative.utils.ContainerUtils*'
+
+      - name: Summarize
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'EOF'
+          import glob, os, xml.etree.ElementTree as ET
+          total = failed = 0
+          lines = []
+          for path in glob.glob('app/build/test-results/testLegacyDebugUnitTest/*.xml'):
+              suite = ET.parse(path).getroot()
+              total += int(suite.get('tests'))
+              for case in suite.iter('testcase'):
+                  problem = case.find('failure')
+                  if problem is None:
+                      problem = case.find('error')
+                  if problem is not None:
+                      failed += 1
+                      text = (problem.get('message') or '').splitlines() or ['']
+                      lines.append(f"- {case.get('classname')}.{case.get('name')}: {text[0][:300]}")
+                      print(f"::error::{lines[-1]}")
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              out.write(f"{total} tests, {failed} failed\n\n" + "\n".join(lines) + "\n")
+          print(total, 'tests,', failed, 'failed')
+          EOF
