@@ -81,3 +81,11 @@
     native <methods>;
     public void throw_error(int);
 }
+
+# [Y91] Embedded SDL2 + EasyRPG Player (0.8.1.1) + mkxp-z (1.0.2) JNI contracts
+-keep class org.libsdl.app.** { *; }
+-keep class org.easyrpg.player.player.** { *; }
+-keep class com.hatkid.mkxpz.** { *; }
+-dontwarn org.libsdl.app.**
+-dontwarn org.easyrpg.player.**
+-dontwarn com.hatkid.mkxpz.**

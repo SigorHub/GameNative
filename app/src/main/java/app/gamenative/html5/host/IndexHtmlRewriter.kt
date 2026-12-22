@@ -143,6 +143,43 @@ object IndexHtmlRewriter {
     }
 
     // only emitted when OFF; touch.js treats unset as on.
+    // [Y91] Unified live Fit / Fill / Stretch scaling hook for MV/MZ and all HTML5 canvas games.
+    private val displayModeScript = """
+        <script>(function(){
+          window.__gnDisplayMode = window.__gnDisplayMode || 'fit';
+          window.__gnApplyDisplayMode = function(){
+            try {
+              var mode = window.__gnDisplayMode || 'fit';
+              var st = document.getElementById('__gnY91ScaleStyle');
+              if (!st) {
+                st = document.createElement('style');
+                st.id = '__gnY91ScaleStyle';
+                (document.head || document.documentElement).appendChild(st);
+              }
+              if (mode === 'stretch') {
+                st.textContent = 'html,body{margin:0!important;padding:0!important;width:100%!important;height:100%!important;background:#000!important;}body>canvas{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;margin:0!important;object-fit:fill!important;transform:none!important;}';
+              } else if (mode === 'fill') {
+                st.textContent = 'html,body{margin:0!important;padding:0!important;width:100%!important;height:100%!important;background:#000!important;}body>canvas{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;margin:0!important;object-fit:cover!important;transform:none!important;}';
+              } else {
+                st.textContent = 'html,body{margin:0!important;padding:0!important;width:100%!important;height:100%!important;background:#000!important;}body>canvas{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;margin:0!important;object-fit:contain!important;transform:none!important;}';
+              }
+              if (window.Graphics && typeof window.Graphics._updateAllElements === 'function') {
+                window.Graphics._updateAllElements();
+              }
+            } catch (_e) {}
+          };
+          window.__gnSetDisplayMode = function(mode){
+            window.__gnDisplayMode = (mode === 'fill' || mode === 'stretch') ? mode : 'fit';
+            window.__gnApplyDisplayMode();
+          };
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', window.__gnApplyDisplayMode);
+          } else {
+            window.__gnApplyDisplayMode();
+          }
+        })();</script>
+    """.trimIndent() + "\n"
+
     private fun buildTouchscreenModeOffScript(): String {
         return "<script>(function(){try{" +
             "window.__gnTouchModeActive = false;" +
@@ -287,6 +324,7 @@ object IndexHtmlRewriter {
             canvasFixStyle + "\n" +
             overscrollStyle + "\n" +
             fillCanvasBlock +
+            displayModeScript +
             electronCtxScript +
             gestureConfigScript +
             touchscreenModeScript +

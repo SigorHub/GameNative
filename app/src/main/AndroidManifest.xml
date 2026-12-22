@@ -187,6 +187,28 @@
             android:exported="false"
             android:theme="@style/Theme.Pluvia" />
 
+        <!-- [Y91] Embedded EasyRPG Player (RPG Maker 2000/2003) in isolated process -->
+        <activity
+            android:name="org.easyrpg.player.player.EasyRpgPlayerActivity"
+            android:label="Y91 EasyRPG"
+            android:process=":easyrpg"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|navigation"
+            android:theme="@style/Theme.Pluvia"
+            android:exported="false" />
+
+        <!-- [Y91] Embedded mkxp-z (RPG Maker XP/VX/VX Ace) in isolated process -->
+        <activity
+            android:name="com.hatkid.mkxpz.MainActivity"
+            android:label="Y91 mkxp-z"
+            android:process=":mkxpz"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|keyboard|keyboardHidden|navigation"
+            android:theme="@style/Theme.Pluvia"
+            android:exported="false" />
+
         <!-- Launcher icon aliases to allow switching app icon at runtime -->
         <activity-alias
             android:name=".MainActivityAliasDefault"
@@ -220,7 +242,7 @@
 
         <service
             android:name=".service.gog.GOGService"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
@@ -232,13 +254,13 @@
 
         <service
             android:name=".service.amazon.AmazonService"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".service.store.StoreDownloadService"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
@@ -250,7 +272,7 @@
 
         <service
             android:name=".service.SupportReplyWatchService"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

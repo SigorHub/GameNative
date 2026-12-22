@@ -552,6 +552,18 @@ object CustomGameScanner {
         return false
     }
 
+    // [Y91] Short-lived scan cache prevents full directory re-scans on every keystroke/tab click.
+    private const val SCAN_CACHE_TTL_MS = 10_000L
+    @Volatile
+    private var cachedScanItems: List<LibraryItem>? = null
+    @Volatile
+    private var cachedScanTimestampMs: Long = 0L
+
+    fun invalidateScanCache() {
+        cachedScanItems = null
+        cachedScanTimestampMs = 0L
+    }
+
     /**
      * All manually added folders are included regardless of content.
      * Optionally filter by [query] contained in folder name (case-insensitive).
@@ -561,25 +573,31 @@ object CustomGameScanner {
         indexOffsetStart: Int = 0,
         includeWhenInstalledFilterActive: Boolean = true,
     ): List<LibraryItem> {
-        val items = mutableListOf<LibraryItem>()
-        var indexCounter = indexOffsetStart
-        val q = query.trim()
-        val existingAppIds = mutableSetOf<String>()
-
-        for (folderPath in candidateFolders()) {
-            // Filter by query if provided
-            if (q.isNotEmpty()) {
-                val folderName = File(folderPath).name
-                if (!folderName.contains(q, ignoreCase = true)) continue
+        val now = android.os.SystemClock.elapsedRealtime()
+        val cached = cachedScanItems
+        val allItems: List<LibraryItem> = if (cached != null && now - cachedScanTimestampMs < SCAN_CACHE_TTL_MS) {
+            cached
+        } else {
+            val scanned = mutableListOf<LibraryItem>()
+            val existingAppIds = mutableSetOf<String>()
+            for (folderPath in candidateFolders()) {
+                val item = createLibraryItemFromFolder(folderPath)
+                if (item != null && existingAppIds.add(item.appId)) {
+                    scanned.add(item)
+                }
             }
-
-            val item = createLibraryItemFromFolder(folderPath)
-            if (item != null && existingAppIds.add(item.appId)) {
-                items.add(item.copy(index = indexCounter++))
-            }
+            cachedScanItems = scanned
+            cachedScanTimestampMs = now
+            scanned
         }
 
-        return items
+        val q = query.trim()
+        var indexCounter = indexOffsetStart
+        return allItems
+            .asSequence()
+            .filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
+            .map { it.copy(index = indexCounter++) }
+            .toList()
     }
 
     private const val PRIMARY_EMULATED_PREFIX = "/storage/emulated/"

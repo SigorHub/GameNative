@@ -1022,30 +1022,12 @@ fun PluviaMain(
                 context.startForegroundService(Intent(context, SteamService::class.java))
             }
 
-            // Start GOGService if user has GOG
-            if (app.gamenative.service.gog.GOGService.hasStoredCredentials(context) &&
-                !app.gamenative.service.gog.GOGService.isRunning
-            ) {
-                Timber.tag("GOG").d("[PluviaMain]: Starting GOGService for logged-in user")
-                app.gamenative.service.gog.GOGService.start(context)
-            } else {
-                Timber.tag("GOG").d("GOG SERVICE Not going to start: ${app.gamenative.service.gog.GOGService.isRunning}")
-            }
-
-            // Start EpicService if user has Epic credentials
+            // [Y91] Start EpicService if user has Epic credentials (GOG/Amazon disabled)
             if (app.gamenative.service.epic.EpicService.hasStoredCredentials(context) &&
                 !app.gamenative.service.epic.EpicService.isRunning
             ) {
                 Timber.d("[PluviaMain]: Starting EpicService for logged-in user")
                 app.gamenative.service.epic.EpicService.start(context)
-            }
-
-            // Start AmazonService if user has Amazon credentials
-            if (AmazonService.hasStoredCredentials(context) &&
-                !AmazonService.isRunning
-            ) {
-                Timber.d("[PluviaMain]: Starting AmazonService for logged-in user")
-                AmazonService.start(context)
             }
 
             // Handle navigation when already logged in (e.g., app resumed with active session)
@@ -2785,6 +2767,23 @@ fun preLaunchApp(
                 .onFailure { Timber.tag("S24Optimize").e(it, "tuning not applied") }
                 .getOrNull()?.let(SnackbarManager::show)
         }
+        // [Y91] Smart Runner Router: launch EasyRPG (RM2K/2003) or mkxp-z (RGSS1/2/3) natively (< 0.5s, zero Wine overhead).
+        if (!bootToContainer && GameSource.CUSTOM_GAME.matches(appId)) {
+            val nativeDecision = runCatching {
+                app.gamenative.s24.runner.SmartRunnerRouter.decide(context, appId)
+            }.getOrNull()
+            if (nativeDecision != null && nativeDecision.kind.isNativeRpgMaker) {
+                val activity = context as? Activity
+                val gameTitle = CustomGameScanner.getFolderPathFromAppId(appId)
+                    ?.let { java.io.File(it).name }
+                    ?: appId
+                if (activity != null && app.gamenative.s24.runner.SmartRunnerRouter.launchIfNative(activity, appId, gameTitle, nativeDecision)) {
+                    setLoadingDialogVisible(false)
+                    SnackbarManager.show(nativeDecision.reason)
+                    return@launch
+                }
+            }
+        }
         // Open Container forces wine prep so the user can browse the wine save dirs.
         if (!bootToContainer && app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId)) {
             preLaunchHtml5()
@@ -2843,6 +2842,14 @@ fun preLaunchApp(
             GameFixesRegistry.applyFor(context, appId, container)
         } catch (e: Exception) {
             Timber.tag("GameFixes").w(e, "Game fixes failed in preLaunchApp")
+        }
+
+        // [Y91] Apply S24U 19.5:9 display auto-config to ALL games (Steam, Epic, Custom)
+        // including already-installed containers, while preserving manual user overrides.
+        if (!bootToContainer && !useTemporaryOverride) {
+            runCatching {
+                app.gamenative.s24.display.DisplayAutoConfig.ensureApplied(context, appId, container)
+            }.onFailure { Timber.tag("Y91DisplayAuto").w(it, "Display auto config failed") }
         }
 
         if (!bootToContainer && !useTemporaryOverride) {

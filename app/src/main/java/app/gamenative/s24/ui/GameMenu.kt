@@ -7,8 +7,12 @@ import app.gamenative.data.GameSource
 import app.gamenative.s24.detect.Engine
 import app.gamenative.s24.detect.ExePicker
 import app.gamenative.s24.diag.DiagExport
+import app.gamenative.s24.display.DisplayAutoConfig
+import app.gamenative.s24.display.DisplayScaleMode
 import app.gamenative.s24.profile.AutoProfile
 import app.gamenative.s24.profile.RenderFallback
+import app.gamenative.s24.runner.RunnerKind
+import app.gamenative.s24.runner.SmartRunnerRouter
 import app.gamenative.s24.save.SaveBackup
 import app.gamenative.s24.session.S24State
 import app.gamenative.ui.util.SnackbarManager
@@ -46,15 +50,20 @@ class GameMenu private constructor(private val activity: Activity, private val a
                 add("세이브 백업하기" to ::backup)
                 add("세이브 되돌리기" to ::chooseBackup)
             }
-            if (custom && engine.isWeb) {
-                add((if (onWeb) "실행 방식: 윈도우 방식으로 바꾸기" else "실행 방식: 빠른 방식으로 바꾸기") to { switchRoute(toWine = onWeb) })
+            if (custom && (engine.isWeb || engine == Engine.RM2K || engine == Engine.RGSS1 || engine == Engine.RGSS2 || engine == Engine.RGSS3)) {
+                val activeRoute = container.getExtra(AutoProfile.EXTRA_ROUTE, "")
+                val routeLabel = RunnerKind.fromId(activeRoute)?.labelKo ?: if (onWeb) "WebView" else "Wine"
+                add("실행기 바꾸기 (현재: $routeLabel)" to { chooseRunner(engine) })
             }
             if (!onWeb) {
+                add("화면 맞춤 (${DisplayAutoConfig.getScaleMode(container).labelKo})" to ::chooseScaleMode)
                 add("글자가 깨질 때 (언어 바꾸기)" to ::chooseLanguage)
                 add("화면 크기 바꾸기" to ::chooseScreenSize)
                 add("FPS 제한 바꾸기" to ::chooseFps)
                 add("CPU 번역기 바꾸기" to ::chooseTranslator)
                 if (custom) add("실행 파일 바꾸기" to ::chooseExe)
+            } else {
+                add("화면 맞춤 (${DisplayAutoConfig.getScaleMode(container).labelKo})" to ::chooseScaleMode)
             }
             if (custom) add("게임 종류 직접 정하기 · 자동 설정 다시" to ::chooseEngine)
             add("진단 파일 저장" to { ui { DiagExport.exportAndNotify(activity.applicationContext, appId) } })
@@ -65,13 +74,41 @@ class GameMenu private constructor(private val activity: Activity, private val a
     /** 엔진 · 실행 방식 · 지난 결과 · 마지막 백업 */
     private fun title(engine: Engine, custom: Boolean, onWeb: Boolean): String = buildList {
         if (custom) add(engine.label)
-        add(if (onWeb) "빠른 방식" else "윈도우 방식")
+        val container = if (ContainerUtils.hasContainer(activity, appId)) ContainerUtils.getContainer(activity, appId) else null
+        val route = RunnerKind.fromId(container?.getExtra(AutoProfile.EXTRA_ROUTE))
+        add(route?.labelKo ?: if (onWeb) "WebView 전용" else "Wine")
         S24State.lastResult(activity, appId)?.let { add("지난번 $it") }
         if (custom) {
             SaveBackup.list(activity, appId).firstOrNull()
                 ?.let { add("백업 " + SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(it.lastModified()))) }
         }
     }.joinToString(" · ")
+
+    private fun chooseRunner(engine: Engine) {
+        val options = buildList<Pair<String, String?>> {
+            add("자동 판별 (추천)" to null)
+            when (engine) {
+                Engine.RM2K -> add("EasyRPG 전용 실행기 (빠른 실행)" to RunnerKind.EASYRPG.id)
+                Engine.RGSS1, Engine.RGSS2, Engine.RGSS3 -> add("mkxp-z 전용 실행기 (빠른 실행)" to RunnerKind.MKXPZ.id)
+                Engine.MV, Engine.MZ -> add("WebView 전용 실행기 (빠른 실행)" to RunnerKind.WEBVIEW.id)
+                else -> Unit
+            }
+            add("Wine (윈도우 호환 · 플러그인 오류 시)" to RunnerKind.WINE.id)
+        }
+        choose("실행기 선택", options.map { it.first }) { idx ->
+            val picked = options[idx].second
+            S24State.setRunnerOverride(activity, appId, picked)
+            ui {
+                withContext(Dispatchers.IO) {
+                    ContainerUtils.getContainer(activity, appId).apply {
+                        putExtra(AutoProfile.EXTRA_PROFILE_VERSION, "")
+                        saveData()
+                    }
+                }
+                SnackbarManager.show("실행기를 '${options[idx].first}'(으)로 바꿨습니다. 다음 실행부터 적용됩니다.")
+            }
+        }
+    }
 
     private fun chooseRenderer() = ui {
         val container = withContext(Dispatchers.IO) { ContainerUtils.getContainer(activity, appId) }
@@ -162,9 +199,44 @@ class GameMenu private constructor(private val activity: Activity, private val a
         }
     }
 
+    private fun chooseScaleMode() {
+        val modes = DisplayScaleMode.entries
+        val labels = listOf(
+            "맞춤 (기본 · 비율 유지)",
+            "꽉 채움 (비율 유지 · 가장자리 잘림)",
+            "늘리기 (화면 꽉 채움 · 잘림 없음)",
+        )
+        choose("화면 맞춤", labels) { index ->
+            val mode = modes[index]
+            edit("화면 맞춤을 '${mode.labelKo}'(으)로 바꿨습니다.") { container ->
+                DisplayAutoConfig.setScaleMode(container, mode)
+            }
+        }
+    }
+
     private fun chooseScreenSize() {
-        val sizes = listOf("640x480", "800x600", "1280x720", "1600x900", "1920x1080")
-        choose("화면 크기 (작을수록 빠름)", sizes) { index -> apply("${sizes[index]}로 바꿨습니다.") { it.copy(screenSize = sizes[index]) } }
+        val sizes = listOf(
+            "1560x720" to "1560x720 (S24U 19.5:9 추천)",
+            "1950x900" to "1950x900 (S24U 고화질)",
+            "2340x1080" to "2340x1080 (S24U 최고화질)",
+            "1280x720" to "1280x720 (16:9 호환)",
+            "1600x900" to "1600x900 (16:9)",
+            "1920x1080" to "1920x1080 (16:9 FHD)",
+            "800x600" to "800x600 (4:3)",
+            "640x480" to "640x480 (4:3 고전)",
+        )
+        choose("화면 크기 (작을수록 빠름)", sizes.map { it.second }) { index ->
+            val picked = sizes[index].first
+            apply("${picked}(으)로 바꿨습니다.") { it.copy(screenSize = picked) }
+            ui {
+                withContext(Dispatchers.IO) {
+                    ContainerUtils.getContainer(activity, appId).apply {
+                        DisplayAutoConfig.markScreenSizeManual(this)
+                        saveData()
+                    }
+                }
+            }
+        }
     }
 
     private fun chooseExe() = ui {

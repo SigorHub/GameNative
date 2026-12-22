@@ -435,31 +435,32 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
             }
 
             if (viewable) {
-                if (forceFullscreenWMClass != null) {
-                    short width = window.getWidth();
-                    short height = window.getHeight();
-                    boolean forceFullscreen= false;
+                short width = window.getWidth();
+                short height = window.getHeight();
+                boolean forceFullscreen = false;
 
-                    if (width >= 320 && height >= 200 && width < effectiveScreen.width && height < effectiveScreen.height) {
-                        Window parent = window.getParent();
-                        boolean parentHasWMClass = containsIgnoreCase(parent.getClassName(), forceFullscreenWMClass);
-                        boolean hasWMClass = containsIgnoreCase(window.getClassName(), forceFullscreenWMClass);
-                        if (hasWMClass) {
-                            forceFullscreen = !parentHasWMClass && window.getChildCount() == 0;
-                        }
-                        else {
-                            short borderX = (short)(parent.getWidth() - width);
-                            short borderY = (short)(parent.getHeight() - height);
-                            if (parent.getChildCount() == 1 && borderX > 0 && borderY > 0 && borderX <= 12) {
-                                forceFullscreen = true;
-                                removeRenderableWindow(parent);
-                            }
+                if (width >= 320 && height >= 200 && (width < effectiveScreen.width - 8 || height < effectiveScreen.height - 8)) {
+                    Window parent = window.getParent();
+                    if (parent != null && parent != xServer.windowManager.rootWindow && parent.getChildCount() == 1) {
+                        short borderX = (short)(parent.getWidth() - width);
+                        short borderY = (short)(parent.getHeight() - height);
+                        if (borderX > 0 && borderX <= 24 && borderY > 0 && borderY <= 64) {
+                            forceFullscreen = true;
+                            removeRenderableWindow(parent);
                         }
                     }
-
-                    renderableWindows.add(new RenderableWindow(window.getContent(), x, y, forceFullscreen));
+                    if (!forceFullscreen && window.getChildCount() == 0) {
+                        if (forceFullscreenWMClass == null) {
+                            forceFullscreen = true;
+                        } else {
+                            boolean parentHasWMClass = parent != null && containsIgnoreCase(parent.getClassName(), forceFullscreenWMClass);
+                            boolean hasWMClass = containsIgnoreCase(window.getClassName(), forceFullscreenWMClass);
+                            if (hasWMClass && !parentHasWMClass) forceFullscreen = true;
+                        }
+                    }
                 }
-                else renderableWindows.add(new RenderableWindow(window.getContent(), x, y));
+
+                renderableWindows.add(new RenderableWindow(window.getContent(), x, y, forceFullscreen));
             }
         }
 
@@ -499,6 +500,38 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     public void setCursorVisible(boolean cursorVisible) {
         this.cursorVisible = cursorVisible;
         xServerView.requestRender();
+    }
+
+    @Override
+    public boolean getDisplayViewport(android.graphics.RectF outDst, android.graphics.RectF outSrc) {
+        if (surfaceWidth <= 0 || surfaceHeight <= 0 || effectiveScreen == null) return false;
+        float srcW = effectiveScreen.width;
+        float srcH = effectiveScreen.height;
+        outSrc.set(0f, 0f, srcW, srcH);
+        if (fullscreen) {
+            outDst.set(0f, 0f, surfaceWidth, surfaceHeight);
+            return true;
+        }
+        com.winlator.renderer.effects.ScalingModeEffect sme =
+            effectComposer.getEffect(com.winlator.renderer.effects.ScalingModeEffect.class);
+        if (sme != null && sme.mode == com.winlator.renderer.effects.ScalingModeEffect.Mode.STRETCH) {
+            outDst.set(0f, 0f, surfaceWidth, surfaceHeight);
+        } else if (sme != null && sme.mode == com.winlator.renderer.effects.ScalingModeEffect.Mode.FILL) {
+            float scale = Math.max(surfaceWidth / srcW, surfaceHeight / srcH);
+            float dstW = srcW * scale;
+            float dstH = srcH * scale;
+            float dstX = (surfaceWidth - dstW) * 0.5f;
+            float dstY = (surfaceHeight - dstH) * 0.5f;
+            outDst.set(dstX, dstY, dstX + dstW, dstY + dstH);
+        } else {
+            float scale = Math.min(surfaceWidth / srcW, surfaceHeight / srcH);
+            float dstW = srcW * scale;
+            float dstH = srcH * scale;
+            float dstX = (surfaceWidth - dstW) * 0.5f;
+            float dstY = (surfaceHeight - dstH) * 0.5f;
+            outDst.set(dstX, dstY, dstX + dstW, dstY + dstH);
+        }
+        return true;
     }
 
     public boolean isCursorVisible() {

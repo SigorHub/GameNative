@@ -120,14 +120,17 @@ enum class LibraryTab(
     fun includesStore(source: GameSource): Boolean = this == ALL || this == FAVORITES || store == source
 
     companion object {
-        val configurableEntries = listOf(STEAM, GOG, EPIC, AMAZON, EA, UBISOFT)
+        // [Y91] Focus exclusively on Steam, Epic, and local/custom games.
+        val configurableEntries = listOf(STEAM, EPIC)
 
         /**
          * Tabs shown in the UI. Custom (LOCAL) games work on all flavors: legacy maps folders
          * in place via all-files access, modern imports them into app-owned storage.
          */
         val visibleEntries: List<LibraryTab>
-            get() = entries.filter { it != RECOMMENDED } // [S24] affiliate recommendations
+            get() = entries.filter {
+                it !in setOf(RECOMMENDED, GOG, AMAZON, EA, UBISOFT)
+            } // [Y91] removed affiliate recommendations & GOG/Amazon/EA/Ubisoft tabs
 
         fun normalizeVisibleTabs(
             serialized: String,

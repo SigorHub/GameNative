@@ -61,6 +61,12 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private boolean nativeMode = false;
     private String driverPath = null;
     private int outputScalingMode = SCALE_FIT;
+    // [Y91] Borderless / fixed-size sub-desktop window promotion & exact viewport tracking for touch mapping.
+    private final android.graphics.Rect promotedWindowRect = new android.graphics.Rect();
+    private boolean hasPromotedWindow = false;
+    private final android.graphics.RectF viewportDst = new android.graphics.RectF();
+    private final android.graphics.RectF viewportSrc = new android.graphics.RectF();
+    private volatile boolean hasViewport = false;
     private java.util.concurrent.ExecutorService initExecutor = null;
     private volatile boolean initComplete = false;
     private String driverLibraryName = null;
@@ -368,54 +374,71 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         }
     }
 
+    private void notifyTouchTransformChanged() {
+        xServerView.post(() -> {
+            com.winlator.widget.TouchpadView tv = app.gamenative.PluviaApp.Companion.getTouchpadView();
+            if (tv != null) tv.refreshTransform();
+        });
+    }
+
     private void updateTransform() {
         if (nativeHandle == 0 || surfaceWidth <= 0 || surfaceHeight <= 0) return;
         ScreenInfo inner = effectiveScreen;
-        float fx = (float) xServer.screenInfo.width / inner.width;
-        float fy = (float) xServer.screenInfo.height / inner.height;
-        if (fullscreen || outputScalingMode == SCALE_STRETCH) {
-            nativeSetTransform(nativeHandle, 0, 0, fx, fy);
-            nativeScanoutSetDst(nativeHandle,
-                0,
-                0,
-                surfaceWidth,
-                surfaceHeight);
-        } else if (outputScalingMode == SCALE_FILL) {
-            float scale = Math.max(
-                (float) surfaceWidth / (float) inner.width,
-                (float) surfaceHeight / (float) inner.height
-            );
-            float sceneScaleX = (inner.width * scale) / surfaceWidth;
-            float sceneScaleY = (inner.height * scale) / surfaceHeight;
-            float sceneOffsetX = (inner.width - inner.width * sceneScaleX) * 0.5f;
-            float sceneOffsetY = (inner.height - inner.height * sceneScaleY) * 0.5f;
-            nativeSetTransform(nativeHandle, sceneOffsetX * fx, sceneOffsetY * fy, sceneScaleX * fx, sceneScaleY * fy);
+        float srcX = hasPromotedWindow ? promotedWindowRect.left : 0f;
+        float srcY = hasPromotedWindow ? promotedWindowRect.top : 0f;
+        float srcW = hasPromotedWindow ? promotedWindowRect.width() : (float) inner.width;
+        float srcH = hasPromotedWindow ? promotedWindowRect.height() : (float) inner.height;
+        if (srcW <= 0f || srcH <= 0f) {
+            srcX = 0f; srcY = 0f; srcW = inner.width; srcH = inner.height;
+        }
 
-            int dstW = Math.round(inner.width * scale);
-            int dstH = Math.round(inner.height * scale);
-            nativeScanoutSetDst(nativeHandle,
-                Math.round((surfaceWidth - dstW) * 0.5f),
-                Math.round((surfaceHeight - dstH) * 0.5f),
-                dstW,
-                dstH);
+        float cw = (float) xServer.screenInfo.width;
+        float ch = (float) xServer.screenInfo.height;
+        float dstX, dstY, dstW, dstH;
+        float py = 0f;
+
+        if (fullscreen || outputScalingMode == SCALE_STRETCH) {
+            dstX = 0f;
+            dstY = 0f;
+            dstW = surfaceWidth;
+            dstH = surfaceHeight;
+        } else if (outputScalingMode == SCALE_FILL) {
+            float scale = Math.max(surfaceWidth / srcW, surfaceHeight / srcH);
+            dstW = srcW * scale;
+            dstH = srcH * scale;
+            dstX = (surfaceWidth - dstW) * 0.5f;
+            dstY = (surfaceHeight - dstH) * 0.5f;
         } else {
-            viewTransformation.update(surfaceWidth, surfaceHeight, inner.width, inner.height);
-            float py = 0;
-            if (screenOffsetYRelativeToCursor) {
+            viewTransformation.update(surfaceWidth, surfaceHeight, Math.round(srcW), Math.round(srcH));
+            float scale = Math.min(surfaceWidth / srcW, surfaceHeight / srcH);
+            dstW = srcW * scale;
+            dstH = srcH * scale;
+            dstX = (surfaceWidth - dstW) * 0.5f;
+            dstY = (surfaceHeight - dstH) * 0.5f;
+            if (screenOffsetYRelativeToCursor && !hasPromotedWindow) {
                 short halfH = (short)(inner.height / 2);
                 py = Math.max(0, Math.min(xServer.pointer.getY() - halfH / 2.0f, halfH));
             }
-            nativeSetTransform(nativeHandle,
-                viewTransformation.sceneOffsetX * fx,
-                (viewTransformation.sceneOffsetY - py) * fy,
-                viewTransformation.sceneScaleX * fx,
-                viewTransformation.sceneScaleY * fy);
-            nativeScanoutSetDst(nativeHandle,
-                viewTransformation.viewOffsetX,
-                viewTransformation.viewOffsetY,
-                viewTransformation.viewWidth,
-                viewTransformation.viewHeight);
         }
+
+        float sx = (dstW / surfaceWidth) * (cw / srcW);
+        float sy = (dstH / surfaceHeight) * (ch / srcH);
+        float ox = (dstX / surfaceWidth) * cw - srcX * sx;
+        float oy = (dstY / surfaceHeight) * ch - (srcY + py) * sy;
+
+        nativeSetTransform(nativeHandle, ox, oy, sx, sy);
+        nativeScanoutSetDst(
+            nativeHandle,
+            Math.round(dstX),
+            Math.round(dstY),
+            Math.round(dstW),
+            Math.round(dstH)
+        );
+
+        viewportSrc.set(srcX, srcY + py, srcX + srcW, srcY + py + srcH);
+        viewportDst.set(dstX, dstY, dstX + dstW, dstY + dstH);
+        hasViewport = true;
+        notifyTouchTransformChanged();
     }
 
     private boolean isRootChild(Window window) {
@@ -433,15 +456,57 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     public void updateScene() {
         if (!flatPresentationEnabled) return;
         ArrayList<RenderableWindow> newList = new ArrayList<>();
+        android.graphics.Rect candidateRect = new android.graphics.Rect();
+        boolean foundPromoted = false;
         try (XLock xl = xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.DRAWABLE_MANAGER)) {
             collectWindows(newList, xServer.windowManager.rootWindow,
                 xServer.windowManager.rootWindow.getX(),
                 xServer.windowManager.rootWindow.getY());
+            foundPromoted = detectPromotedWindow(newList, candidateRect);
         }
         synchronized (lock) {
             renderableWindows = newList;
+            boolean promotedChanged = (foundPromoted != hasPromotedWindow)
+                || (foundPromoted && !candidateRect.equals(promotedWindowRect));
+            if (promotedChanged) {
+                hasPromotedWindow = foundPromoted;
+                if (foundPromoted) promotedWindowRect.set(candidateRect);
+                else promotedWindowRect.setEmpty();
+                boolean wasRequireCompositor = effectsRequireCompositor;
+                effectsRequireCompositor = computeEffectsRequireCompositor();
+                updateTransform();
+                if (nativeMode && wasRequireCompositor != effectsRequireCompositor) {
+                    if (effectsRequireCompositor) tearDownScanout();
+                    else establishScanout();
+                }
+            }
             pushRenderList(newList);
         }
+    }
+
+    /**
+     * [Y91] Detects a primary game window that opened smaller than the virtual desktop
+     * (windowed / fixed-size game) so we present its borderless client rect full-screen.
+     */
+    private boolean detectPromotedWindow(ArrayList<RenderableWindow> list, android.graphics.Rect outRect) {
+        ScreenInfo inner = effectiveScreen;
+        if (inner == null || list.isEmpty()) return false;
+        // Scan topmost to bottommost for a substantial game window smaller than desktop
+        for (int i = list.size() - 1; i >= 0; i--) {
+            RenderableWindow rw = list.get(i);
+            if (rw.content == null) continue;
+            int w = rw.content.width;
+            int h = rw.content.height;
+            // If a fullscreen window already covers the desktop, no sub-window promotion needed
+            if (w >= inner.width - 8 && h >= inner.height - 8) {
+                return false;
+            }
+            if (w >= 320 && h >= 200) {
+                outRect.set(rw.rootX, rw.rootY, rw.rootX + w, rw.rootY + h);
+                return true;
+            }
+        }
+        return false;
     }
 
     private void collectWindows(ArrayList<RenderableWindow> list, Window window, int x, int y) {
@@ -457,7 +522,26 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                     }
                 }
             }
-            if (viewable) list.add(new RenderableWindow(window.getContent(), x, y));
+            if (viewable) {
+                // [Y91] Strip Wine decorated frame parent when this child is the borderless client canvas.
+                Window parent = window.getParent();
+                if (parent != null && parent != xServer.windowManager.rootWindow && parent.getChildCount() == 1) {
+                    int w = window.getWidth();
+                    int h = window.getHeight();
+                    int borderX = parent.getWidth() - w;
+                    int borderY = parent.getHeight() - h;
+                    if (w >= 320 && h >= 200 && borderX > 0 && borderX <= 24 && borderY > 0 && borderY <= 64) {
+                        Drawable parentContent = parent.getContent();
+                        for (int idx = list.size() - 1; idx >= 0; idx--) {
+                            if (list.get(idx).content == parentContent) {
+                                list.remove(idx);
+                                break;
+                            }
+                        }
+                    }
+                }
+                list.add(new RenderableWindow(window.getContent(), x, y));
+            }
         }
         for (Window child : window.getChildren())
             collectWindows(list, child, child.getX() + x, child.getY() + y);
@@ -875,6 +959,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     // take visible effect when content is routed through the textured-quad path.
     private boolean computeEffectsRequireCompositor() {
         return frameGenEnabled
+            || hasPromotedWindow
             || pendingEffectId != EFFECT_NONE
             || pendingEffectMask != 0
             || pendingBrightness != 0.0f
@@ -1008,6 +1093,26 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     @Override
     public boolean isFullscreen() { return fullscreen; }
+
+    @Override
+    public boolean getDisplayViewport(android.graphics.RectF outDst, android.graphics.RectF outSrc) {
+        synchronized (lock) {
+            if (!hasViewport) return false;
+            outDst.set(viewportDst);
+            outSrc.set(viewportSrc);
+            return true;
+        }
+    }
+
+    @Override
+    public void setOutputScalingMode(int mode) {
+        setEffect(pendingEffectId, pendingSharpness, mode, pendingEffectMask, pendingBrightness, pendingContrast, pendingGamma);
+    }
+
+    @Override
+    public int getOutputScalingMode() {
+        return outputScalingMode;
+    }
     public void toggleFullscreen() { fullscreen = !fullscreen; synchronized (lock) { updateTransform(); } xServerView.queueEvent(this::updateScene); }
     public void setScreenOffsetYRelativeToCursor(boolean b) { screenOffsetYRelativeToCursor = b; synchronized (lock) { updateTransform(); } }
     public boolean isScreenOffsetYRelativeToCursor() { return screenOffsetYRelativeToCursor; }

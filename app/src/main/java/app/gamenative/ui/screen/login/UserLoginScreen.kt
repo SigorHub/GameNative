@@ -573,29 +573,7 @@ private fun UserLoginScreenContent(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        RingTextButton(onClick = onLaunchGog) {
-                            Text(
-                                text = "GOG",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        RingTextButton(onClick = onLaunchAmazon) {
-                            Text(
-                                text = "Amazon",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        for (store in StoreAdapters.all) {
-                            RingTextButton(onClick = { onLaunchStore(store.source) }) {
-                                Text(
-                                    text = store.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
+                        // [Y91] GOG/Amazon/EA/Ubisoft standalone sign-in removed (Steam/Epic/Offline only).
                         RingTextButton(onClick = onContinueOffline) {
                             Text(
                                 text = stringResource(R.string.login_skip_login),

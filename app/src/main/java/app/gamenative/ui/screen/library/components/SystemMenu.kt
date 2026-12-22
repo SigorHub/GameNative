@@ -732,25 +732,7 @@ fun SystemMenu(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // GOG
-                        SystemMenuItem(
-                            text = stringResource(
-                                if (gogLoggedIn) R.string.gog_settings_logout_title
-                                else R.string.gog_settings_login_title,
-                            ),
-                            icon = if (gogLoggedIn) {
-                                Icons.AutoMirrored.Filled.Logout
-                            } else {
-                                Icons.AutoMirrored.Filled.Login
-                            },
-                            onClick = {
-                                if (gogLoggedIn) onGogLogoutClick() else onGogLoginClick()
-                                onDismiss()
-                            },
-                            isDestructive = gogLoggedIn,
-                        )
-
-                        // Epic
+                        // [Y91] Epic only (GOG/Amazon/EA/Ubisoft standalone stores removed)
                         SystemMenuItem(
                             text = stringResource(
                                 if (epicLoggedIn) R.string.epic_settings_logout_title
@@ -767,48 +749,6 @@ fun SystemMenu(
                             },
                             isDestructive = epicLoggedIn,
                         )
-
-                        // Amazon
-                        SystemMenuItem(
-                            text = stringResource(
-                                if (amazonLoggedIn) R.string.amazon_settings_logout_title
-                                else R.string.amazon_settings_login_title,
-                            ),
-                            icon = if (amazonLoggedIn) {
-                                Icons.AutoMirrored.Filled.Logout
-                            } else {
-                                Icons.AutoMirrored.Filled.Login
-                            },
-                            onClick = {
-                                if (amazonLoggedIn) onAmazonLogoutClick() else onAmazonLoginClick()
-                                onDismiss()
-                            },
-                            isDestructive = amazonLoggedIn,
-                        )
-
-                        val storeGames by StoreGames.all.collectAsState()
-                        for (store in StoreAdapters.all) {
-                            val signedIn = remember(isOpen, storeGames) { store.isSignedIn(context) }
-                            val offered = remember(isOpen, storeGames) {
-                                StoreGames.availability(context, store.source) != StoreGames.Availability.UNAVAILABLE
-                            }
-                            if (signedIn || offered) SystemMenuItem(
-                                text = stringResource(
-                                    if (signedIn) R.string.store_sign_out_of else R.string.store_sign_in_to,
-                                    store.displayName,
-                                ),
-                                icon = if (signedIn) Icons.AutoMirrored.Filled.Logout else Icons.AutoMirrored.Filled.Login,
-                                onClick = {
-                                    if (signedIn) {
-                                        scope.launch { StoreGames.signOut(context, store.source) }
-                                    } else {
-                                        StoreGames.startSignIn(context, store.source)
-                                    }
-                                    onDismiss()
-                                },
-                                isDestructive = signedIn,
-                            )
-                        }
                     }
 
                     // Gamepad hint at bottom (only on expanded screens)

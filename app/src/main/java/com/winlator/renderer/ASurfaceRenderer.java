@@ -56,6 +56,10 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
     private Cursor lastCursor = null;
     private boolean surfaceInitialized = false;
     private int renderListSize = 0;
+    private int outputScalingMode = VulkanRenderer.SCALE_FIT;
+    private final android.graphics.RectF viewportDst = new android.graphics.RectF();
+    private final android.graphics.RectF viewportSrc = new android.graphics.RectF();
+    private volatile boolean hasViewport = false;
     private Rect cachedDesktopDst = null;
     private int cachedDesktopSrcW = 0, cachedDesktopSrcH = 0;
     private Window desktopWindow = null;
@@ -238,20 +242,27 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
                 dst.right > dst.left && dst.bottom > dst.top;
     }
 
-    private void computeLetterboxRect(int srcW, int srcH, int dstW, int dstH, Rect outRect) {
-        float srcAspect = (float) srcW / srcH;
-        float dstAspect = (float) dstW / dstH;
-        int scaledW, scaledH;
-        if (srcAspect > dstAspect) {
-            scaledW = dstW;
-            scaledH = (int)(dstW / srcAspect);
-        } else {
-            scaledH = dstH;
-            scaledW = (int)(dstH * srcAspect);
+    private void computeScaledRect(int srcW, int srcH, int dstW, int dstH, int mode, Rect outRect) {
+        if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) {
+            outRect.set(0, 0, dstW, dstH);
+            return;
         }
-        int left   = (dstW - scaledW) / 2;
-        int top    = (dstH - scaledH) / 2;
+        if (mode == VulkanRenderer.SCALE_STRETCH) {
+            outRect.set(0, 0, dstW, dstH);
+            return;
+        }
+        float scale = (mode == VulkanRenderer.SCALE_FILL)
+                ? Math.max((float) dstW / srcW, (float) dstH / srcH)
+                : Math.min((float) dstW / srcW, (float) dstH / srcH);
+        int scaledW = Math.round(srcW * scale);
+        int scaledH = Math.round(srcH * scale);
+        int left = (dstW - scaledW) / 2;
+        int top = (dstH - scaledH) / 2;
         outRect.set(left, top, left + scaledW, top + scaledH);
+    }
+
+    private void computeLetterboxRect(int srcW, int srcH, int dstW, int dstH, Rect outRect) {
+        computeScaledRect(srcW, srcH, dstW, dstH, outputScalingMode, outRect);
     }
 
     public void onSurfaceCreated(Surface surface) {
@@ -521,11 +532,21 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
             Timber.d("  computeWindowRect -> FULLSCREEN branch (isDesktopWindow=%b rootX=%d rootY=%d)",
                     isDesktopWindow, rootX, rootY);
 
-            computeLetterboxRect(w, h, surfaceWidth, surfaceHeight, out.dst);
+            computeScaledRect(w, h, surfaceWidth, surfaceHeight, outputScalingMode, out.dst);
             if (cachedDesktopDst == null) cachedDesktopDst = new Rect();
             cachedDesktopDst.set(out.dst);
             cachedDesktopSrcW = w;
             cachedDesktopSrcH = h;
+            viewportSrc.set(0f, 0f, w, h);
+            viewportDst.set(out.dst);
+            hasViewport = true;
+        } else if (isDesktopChild && w >= 320 && h >= 200 && cachedDesktopSrcW > 0 && cachedDesktopSrcH > 0
+                && (w < cachedDesktopSrcW - 8 || h < cachedDesktopSrcH - 8)) {
+            // [Y91] Promote windowed/fixed-size desktop child to full surface using active scaling mode.
+            computeScaledRect(w, h, surfaceWidth, surfaceHeight, outputScalingMode, out.dst);
+            viewportSrc.set(rootX, rootY, rootX + w, rootY + h);
+            viewportDst.set(out.dst);
+            hasViewport = true;
         } else if (isDesktopChild && cachedDesktopDst != null &&
                 cachedDesktopSrcW > 0 && cachedDesktopSrcH > 0) {
             Timber.d("  computeWindowRect -> DESKTOP_CHILD branch cachedDst=[%d,%d,%d,%d] srcW=%d srcH=%d",
@@ -705,6 +726,28 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
     @Override
     public XServerRendererView getRendererView() { return xServerView; }
     @Override
-    public boolean isFullscreen() { return false; }
+    public boolean isFullscreen() { return outputScalingMode == VulkanRenderer.SCALE_STRETCH; }
+
+    @Override
+    public boolean getDisplayViewport(android.graphics.RectF outDst, android.graphics.RectF outSrc) {
+        if (!hasViewport) return false;
+        outDst.set(viewportDst);
+        outSrc.set(viewportSrc);
+        return true;
+    }
+
+    @Override
+    public void setOutputScalingMode(int mode) {
+        outputScalingMode = Math.max(VulkanRenderer.SCALE_FIT, Math.min(VulkanRenderer.SCALE_FILL, mode));
+        xServerView.queueEvent(this::updateScene);
+        xServerView.post(() -> {
+            com.winlator.widget.TouchpadView tv = app.gamenative.PluviaApp.Companion.getTouchpadView();
+            if (tv != null) tv.refreshTransform();
+        });
+    }
+
+    @Override
+    public int getOutputScalingMode() { return outputScalingMode; }
+
     public void setUnviewableWMClasses(String... classes) { this.unviewableWMClasses = classes; }
 }

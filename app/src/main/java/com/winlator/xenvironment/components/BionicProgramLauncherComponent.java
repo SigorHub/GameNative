@@ -906,11 +906,20 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         ImageFs imageFs = environment.getImageFs();
         Context context = environment.getContext();
         String box64Version = container.getBox64Version();
+        File rootDir = imageFs.getRootDir();
+        File box64File = new File(rootDir, "usr/bin/box64");
+
+        // [Y91] Skip re-extracting Box64 when the same version is already staged in imagefs.
+        String prevVersion = container.getExtra("box64Version");
+        File stamp = new File(rootDir, "usr/bin/.y91_box64_ver");
+        String stamped = stamp.isFile() ? FileUtils.readString(stamp) : null;
+        if (box64Version != null && box64Version.equals(prevVersion) && box64Version.equals(stamped) && box64File.isFile()) {
+            Log.d("Extraction", "Box64 " + box64Version + " already staged, skipping re-extraction.");
+            return;
+        }
 
         Log.i("Extraction", "Extracting required box64 version: " + box64Version);
-        File rootDir = imageFs.getRootDir();
 
-        // No more version check, just extract directly.
         ContentProfile profile = contentsManager.getProfileByEntryName("box64-" + box64Version);
         if (profile != null) {
             contentsManager.applyContent(profile);
@@ -918,14 +927,12 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context.getAssets(), "box86_64/box64-" + box64Version + "-bionic.tzst", rootDir);
         }
 
-        // Update the metadata so the container knows which version is installed.
         container.putExtra("box64Version", box64Version);
         container.saveData();
 
-        // Set execute permissions.
-        File box64File = new File(rootDir, "usr/bin/box64");
         if (box64File.exists()) {
             FileUtils.chmod(box64File, 0755);
+            if (box64Version != null) FileUtils.writeString(stamp, box64Version);
         }
     }
 
@@ -935,34 +942,42 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         File system32dir = new File(rootDir + "/home/xuser/.wine/drive_c/windows/system32");
         boolean containerDataChanged = false;
 
-        ImageFs imageFs = ImageFs.find(context);
-
         String wowbox64Version = container.getBox64Version();
         String fexcoreVersion = container.getFEXCoreVersion();
 
-        Log.d("Extraction", "box64Version in use: " + wowbox64Version);
-        Log.d("Extraction", "fexcoreVersion in use: " + fexcoreVersion);
-
-        ContentProfile wowboxprofile = contentsManager.getProfileByEntryName("wowbox64-" + wowbox64Version);
-        if (wowboxprofile != null) {
-            contentsManager.applyContent(wowboxprofile);
-        } else {
-            Log.d("Extraction", "Extracting box64Version: " + wowbox64Version);
-            SharedComponents.extractAndLink(environment.getContext(), "wowbox64-" + wowbox64Version, TarCompressorUtils.Type.ZSTD, "wowbox64/wowbox64-" + wowbox64Version + ".tzst", system32dir, null);
+        // [Y91] Skip redundant wowbox64 / fexcore unpacking when already staged for this version.
+        File wowStamp = new File(system32dir, ".y91_wowbox64_ver");
+        String prevWow = container.getExtra("box64Version");
+        String stampedWow = wowStamp.isFile() ? FileUtils.readString(wowStamp) : null;
+        if (wowbox64Version == null || !wowbox64Version.equals(prevWow) || !wowbox64Version.equals(stampedWow)) {
+            ContentProfile wowboxprofile = contentsManager.getProfileByEntryName("wowbox64-" + wowbox64Version);
+            if (wowboxprofile != null) {
+                contentsManager.applyContent(wowboxprofile);
+            } else {
+                Log.d("Extraction", "Extracting box64Version: " + wowbox64Version);
+                SharedComponents.extractAndLink(environment.getContext(), "wowbox64-" + wowbox64Version, TarCompressorUtils.Type.ZSTD, "wowbox64/wowbox64-" + wowbox64Version + ".tzst", system32dir, null);
+            }
+            container.putExtra("box64Version", wowbox64Version);
+            if (wowbox64Version != null) FileUtils.writeString(wowStamp, wowbox64Version);
+            containerDataChanged = true;
         }
-        container.putExtra("box64Version", wowbox64Version);
-        containerDataChanged = true;
 
-        ContentProfile fexprofile = contentsManager.getProfileByEntryName("fexcore-" + fexcoreVersion);
-        if (fexprofile != null) {
-            contentsManager.applyContent(fexprofile);
-        } else {
-            Log.d("Extraction", "Extracting fexcoreVersion: " + fexcoreVersion);
-            SharedComponents.extractAndLink(environment.getContext(), "fexcore-" + fexcoreVersion, TarCompressorUtils.Type.ZSTD, "fexcore/fexcore-" + fexcoreVersion + ".tzst", system32dir, null);
+        File fexStamp = new File(system32dir, ".y91_fexcore_ver");
+        String prevFex = container.getExtra("fexcoreVersion");
+        String stampedFex = fexStamp.isFile() ? FileUtils.readString(fexStamp) : null;
+        if (fexcoreVersion == null || !fexcoreVersion.equals(prevFex) || !fexcoreVersion.equals(stampedFex)) {
+            ContentProfile fexprofile = contentsManager.getProfileByEntryName("fexcore-" + fexcoreVersion);
+            if (fexprofile != null) {
+                contentsManager.applyContent(fexprofile);
+            } else {
+                Log.d("Extraction", "Extracting fexcoreVersion: " + fexcoreVersion);
+                SharedComponents.extractAndLink(environment.getContext(), "fexcore-" + fexcoreVersion, TarCompressorUtils.Type.ZSTD, "fexcore/fexcore-" + fexcoreVersion + ".tzst", system32dir, null);
+            }
+            container.putExtra("fexcoreVersion", fexcoreVersion);
+            if (fexcoreVersion != null) FileUtils.writeString(fexStamp, fexcoreVersion);
+            containerDataChanged = true;
         }
-        container.putExtra("fexcoreVersion", fexcoreVersion);
 
-        containerDataChanged = true;
         if (containerDataChanged) container.saveData();
     }
 

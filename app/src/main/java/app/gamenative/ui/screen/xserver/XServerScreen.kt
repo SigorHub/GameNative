@@ -144,7 +144,13 @@ import app.gamenative.service.gog.GOGService
 import app.gamenative.service.gog.GogGalaxyService
 import app.gamenative.ui.component.LsfgQuickMenuState
 import app.gamenative.ui.component.PerformanceQuickMenuState
+import app.gamenative.s24.display.DisplayAutoConfig
+import app.gamenative.s24.display.DisplayScaleMode
+import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenu
+import app.gamenative.s24.display.DisplayAutoConfig
+import app.gamenative.s24.display.DisplayScaleMode
+import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenuAction
 import app.gamenative.ui.component.SteamInviteState
 import app.gamenative.ui.component.dialog.MessageDialog
@@ -310,9 +316,8 @@ import kotlin.math.roundToInt
 import kotlin.text.lowercase
 import com.winlator.PrefManager as WinlatorPrefManager
 
-// Always re-extract drivers and DXVK on every launch to handle cases of container corruption
-// where games randomly stop working. Set to false once corruption issues are resolved.
-private const val ALWAYS_REEXTRACT = true
+// [Y91] Avoid re-extracting DXVK/VKD3D/drivers on every launch; version stamps detect changes cleanly.
+private const val ALWAYS_REEXTRACT = false
 private const val S24_MAX_LOG_BYTES = 4L * 1024 * 1024 // [S24]
 
 // Guard to prevent duplicate game_exited events when multiple exit triggers fire simultaneously
@@ -816,6 +821,7 @@ fun XServerScreen(
                 applyScreenEffectsConfig(renderer, screenEffectsConfig)
                 if (isLsfgAvailable) LsfgVkManager.applyNativeRuntime(renderer, container, context)
             }
+            is ASurfaceRenderer -> applyScreenEffectsConfig(renderer, screenEffectsConfig)
             is GLRenderer -> applyScreenEffectsConfig(renderer, screenEffectsConfig)
         }
     }
@@ -3334,9 +3340,59 @@ fun XServerScreen(
             )
         }
 
-        QuickMenu(
-            isVisible = ui.showQuickMenu,
+        // [Y91] Primary SteamOS-style right-side Quick Access Menu (QAM), with 1-tap escape to full QuickMenu.
+        var showAdvancedQuickMenu by remember { mutableStateOf(false) }
+        var y91ScaleMode by remember(container) { mutableStateOf(DisplayAutoConfig.getScaleMode(container)) }
+
+        LaunchedEffect(ui.showQuickMenu) {
+            if (!ui.showQuickMenu) showAdvancedQuickMenu = false
+        }
+
+        Y91InGameMenu(
+            isVisible = ui.showQuickMenu && !showAdvancedQuickMenu,
+            scaleMode = y91ScaleMode,
+            onScaleModeChange = { mode ->
+                y91ScaleMode = mode
+                if (isGamescopeSession) {
+                    GamescopeCommandQueue.setScaler(mode.gamescopeMode)
+                } else {
+                    val fx = loadScreenEffectsConfig(container).copy(scalingMode = mode.screenEffectScalingMode)
+                    when (val r = ui.xServerView?.renderer) {
+                        is VulkanRenderer -> applyScreenEffectsConfig(r, fx)
+                        is ASurfaceRenderer -> applyScreenEffectsConfig(r, fx)
+                        is GLRenderer -> applyScreenEffectsConfig(r, fx)
+                    }
+                }
+                PluviaApp.touchpadView?.refreshTransform()
+                DisplayAutoConfig.setScaleMode(container, mode)
+            },
+            showFpsControls = true,
+            fpsLimiterEnabled = fpsLimiterEnabled,
+            fpsTarget = fpsLimiterTarget,
+            onFpsSelect = { fps ->
+                if (fps <= 0) {
+                    applyFpsLimiterEnabled(false)
+                } else {
+                    applyFpsLimiterEnabled(true)
+                    applyFpsLimiterTarget(fps)
+                }
+            },
+            touchControlsVisible = ui.areControlsVisible,
+            onToggleTouchControls = { onQuickMenuItemSelected(QuickMenuAction.INPUT_CONTROLS) },
+            hudEnabled = ui.isPerformanceHudEnabled,
+            onToggleHud = { onQuickMenuItemSelected(QuickMenuAction.PERFORMANCE_HUD) },
+            onOpenKeyboard = { onQuickMenuItemSelected(QuickMenuAction.KEYBOARD) },
+            onOpenAdvancedMenu = { showAdvancedQuickMenu = true },
+            onExitGame = { onQuickMenuItemSelected(QuickMenuAction.EXIT_GAME) },
             onDismiss = dismissOverlayMenu,
+        )
+
+        QuickMenu(
+            isVisible = ui.showQuickMenu && showAdvancedQuickMenu,
+            onDismiss = {
+                showAdvancedQuickMenu = false
+                dismissOverlayMenu()
+            },
             onItemSelected = onQuickMenuItemSelected,
             renderer = ui.xServerView?.renderer as? VulkanRenderer,
             glRenderer = ui.xServerView?.renderer as? GLRenderer,
@@ -6200,9 +6256,17 @@ private fun extractArm64ecInputDLLs(context: Context, container: Container) {
     // Check if the wineVersion string is not null and contains "arm64ec"
     if (wineVersion != null && wineVersion.contains("proton-9.0-arm64ec")) {
         val wineFolder: File = File(imageFs.getWinePath() + "/lib/wine/")
+        // [Y91] Stamp so arm64ec_input_dlls.tzst is not unpacked on every single launch.
+        val stamp = File(wineFolder, ".y91_arm64ec_input_${app.gamenative.BuildConfig.VERSION_CODE}")
+        if (stamp.isFile) {
+            Log.d("XServerDisplayActivity", "arm64ec input DLLs already staged, skipping re-extraction.")
+            return
+        }
         Log.d("XServerDisplayActivity", "Wine version contains arm64ec. Extracting input dlls to " + wineFolder.getPath())
         val success: Boolean = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context.assets, inputAsset, wineFolder)
-        if (!success) {
+        if (success) {
+            runCatching { stamp.writeText(wineVersion) }
+        } else {
             Log.d("XServerDisplayActivity", "Failed to extract input dlls")
         }
     } else {
@@ -7146,11 +7210,12 @@ private suspend fun extractGraphicsDriverFiles(
                 }
                 val renderer = GPUInformation.getRenderer(null, null)
                 if (container.wineVersion.contains("arm64ec") && renderer?.contains("Mali") != true) {
-                    extractGraphicsDriverComponent(
-                        context,
-                        "zink_dlls",
-                        File(rootDir, ImageFs.WINEPREFIX + "/drive_c/windows")
-                    )
+                    val zinkTarget = File(rootDir, ImageFs.WINEPREFIX + "/drive_c/windows")
+                    val zinkStamp = File(zinkTarget, ".y91_zink_${app.gamenative.BuildConfig.VERSION_CODE}")
+                    if (!zinkStamp.isFile || firstTimeBoot) {
+                        extractGraphicsDriverComponent(context, "zink_dlls", zinkTarget)
+                        runCatching { zinkStamp.writeText("1") }
+                    }
                 }
             }
         }

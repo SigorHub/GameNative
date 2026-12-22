@@ -71,33 +71,52 @@ object PrefManager {
     private var favoritePersistenceVersion = 0L
 
     private lateinit var dataStore: DataStore<Preferences>
+    // [Y91] Lock-free in-memory snapshot updated by DataStore flow + optimistic writes,
+    // eliminating main-thread runBlocking stalls on every PrefManager read.
+    private val cachedPrefs = java.util.concurrent.atomic.AtomicReference<Preferences?>(null)
+    @Volatile
+    private var initializedAppContext: Context? = null
+    private var collectorJob: kotlinx.coroutines.Job? = null
 
     fun init(context: Context) {
-        dataStore = context.datastore
-
-        // Note: Should remove after a few release versions. we've moved to encrypted values.
-        val oldPassword = stringPreferencesKey("password")
-        removePref(oldPassword)
-
-        val oldAccessToken = stringPreferencesKey("access_token")
-        val oldRefreshToken = stringPreferencesKey("refresh_token")
-        getPref(oldAccessToken, "").let {
-            if (it.isNotEmpty()) {
-                Timber.i("Converting old access token to encrypted")
-                accessToken = it
-                removePref(oldAccessToken)
-            }
+        val appCtx = context.applicationContext ?: context
+        if (initializedAppContext === appCtx && ::dataStore.isInitialized) return
+        initializedAppContext = appCtx
+        cachedPrefs.set(null)
+        collectorJob?.cancel()
+        dataStore = appCtx.datastore
+        collectorJob = scope.launch {
+            runCatching {
+                dataStore.data.collect { prefs -> cachedPrefs.set(prefs) }
+            }.onFailure { Timber.w(it, "PrefManager collector stopped") }
         }
-        getPref(oldRefreshToken, "").let {
-            if (it.isNotEmpty()) {
-                Timber.i("Converting old refresh token to encrypted")
-                refreshToken = it
-                removePref(oldRefreshToken)
+
+        // Migrate legacy unencrypted tokens asynchronously off the main thread.
+        scope.launch {
+            val oldPassword = stringPreferencesKey("password")
+            removePref(oldPassword)
+
+            val oldAccessToken = stringPreferencesKey("access_token")
+            val oldRefreshToken = stringPreferencesKey("refresh_token")
+            getPref(oldAccessToken, "").let {
+                if (it.isNotEmpty()) {
+                    Timber.i("Converting old access token to encrypted")
+                    accessToken = it
+                    removePref(oldAccessToken)
+                }
+            }
+            getPref(oldRefreshToken, "").let {
+                if (it.isNotEmpty()) {
+                    Timber.i("Converting old refresh token to encrypted")
+                    refreshToken = it
+                    removePref(oldRefreshToken)
+                }
             }
         }
     }
 
     fun clearPreferences() {
+        cachedPrefs.set(emptyPreferences())
         scope.launch {
             dataStore.edit { it.clear() }
         }
@@ -142,23 +161,34 @@ object PrefManager {
         setPref(floatPreferencesKey(key), value)
 
     @Suppress("SameParameterValue")
-    private fun <T> getPref(key: Preferences.Key<T>, defaultValue: T): T = runBlocking {
-        try {
-            dataStore.data.first()[key] ?: defaultValue
-        } catch (e: IOException) {
-            Timber.w(e, "Failed to read preference ${key.name}, using default")
-            defaultValue
+    private fun <T> getPref(key: Preferences.Key<T>, defaultValue: T): T {
+        cachedPrefs.get()?.let { return it[key] ?: defaultValue }
+        return runBlocking {
+            try {
+                val prefs = dataStore.data.first()
+                cachedPrefs.compareAndSet(null, prefs)
+                prefs[key] ?: defaultValue
+            } catch (e: IOException) {
+                Timber.w(e, "Failed to read preference ${key.name}, using default")
+                defaultValue
+            }
         }
     }
 
     @Suppress("SameParameterValue")
     private fun <T> setPref(key: Preferences.Key<T>, value: T) {
+        cachedPrefs.updateAndGet { cur ->
+            cur?.toMutablePreferences()?.apply { this[key] = value }
+        }
         scope.launch {
             dataStore.edit { pref -> pref[key] = value }
         }
     }
 
     private fun <T> removePref(key: Preferences.Key<T>) {
+        cachedPrefs.updateAndGet { cur ->
+            cur?.toMutablePreferences()?.apply { remove(key) }
+        }
         scope.launch {
             dataStore.edit { pref -> pref.remove(key) }
         }

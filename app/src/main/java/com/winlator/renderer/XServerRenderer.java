@@ -17,4 +17,20 @@ public interface XServerRenderer {
     void setOnFrameRenderedListener(Runnable r);
     void setFrameRating(FrameRating fr);
     XServerRendererView getRendererView();
+
+    /**
+     * [Y91] Reports the exact active display viewport mapping used by the renderer:
+     * outSrc (X11 coordinates) -> outDst (Android View/Surface pixel coordinates).
+     * Returns true when a valid viewport is active.
+     */
+    default boolean getDisplayViewport(android.graphics.RectF outDst, android.graphics.RectF outSrc) {
+        return false;
+    }
+
+    /** [Y91] Unified scaling mode: 0 = FIT, 1 = STRETCH, 2 = FILL. */
+    default void setOutputScalingMode(int mode) {}
+
+    default int getOutputScalingMode() {
+        return 0;
+    }
 }

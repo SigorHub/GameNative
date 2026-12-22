@@ -125,8 +125,8 @@ android {
         }
 
         proguardFiles(
-            // getDefaultProguardFile("proguard-android-optimize.txt"),
-            getDefaultProguardFile("proguard-android.txt"),
+            // [Y91] Enable R8 bytecode optimization for leaner, faster release APK.
+            getDefaultProguardFile("proguard-android-optimize.txt"),
             "proguard-rules.pro",
         )
     }
@@ -136,7 +136,8 @@ android {
         create("legacy") {
             dimension = "androidApi"
             targetSdk = 28
-            ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // [Y91] S24 Ultra (Snapdragon 8 Gen 3) is arm64-v8a only; drop dead armeabi-v7a native libs.
+            ndk.abiFilters += listOf("arm64-v8a")
             buildConfigField("boolean", "MODERN_ANDROID", "false")
         }
         create("legacyXr") {
@@ -231,6 +232,8 @@ android {
             // 'extractNativeLibs' was not enough to keep the jniLibs and
             // the libs went missing after adding on-demand feature delivery
             useLegacyPackaging = true
+            // [Y91] Exclude unused GOG Galaxy emulator (~11 MB) since GOG store is removed.
+            excludes += "**/libcomet.so"
         }
     }
     testOptions {
