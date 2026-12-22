@@ -141,6 +141,9 @@ import app.gamenative.ui.screen.xserver.XServerScreen
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.LocalSnackbarHostController
 import app.gamenative.ui.util.ErrorSoundOnDialog
+import app.gamenative.s24.detect.ExePicker
+import app.gamenative.s24.profile.AutoProfile
+import app.gamenative.s24.session.S24State
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.util.UiSoundCues
 import app.gamenative.ui.util.UiSoundLifecycle
@@ -2754,6 +2757,27 @@ fun preLaunchApp(
     val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
 
     CoroutineScope(Dispatchers.IO).launch {
+        // [S24] 직접 추가한 게임은 첫 실행 때 엔진을 판별해 설정한다. 바로 아래의 WebView/Wine 분기보다 먼저여야 한다.
+        if (!bootToContainer) {
+            S24State.setLastApp(context, appId)
+            val result = AutoProfile.ensureApplied(context, appId) { candidates ->
+                setLoadingDialogVisible(false)
+                ExePicker.pick(context, candidates).also { setLoadingDialogVisible(true) }
+            }
+            when (result) {
+                is AutoProfile.Result.Applied -> SnackbarManager.show(result.message)
+                is AutoProfile.Result.Failed -> {
+                    setLoadingDialogVisible(false)
+                    SnackbarManager.show(result.message)
+                    return@launch
+                }
+                AutoProfile.Result.Cancelled -> {
+                    setLoadingDialogVisible(false)
+                    return@launch
+                }
+                AutoProfile.Result.AlreadyApplied, AutoProfile.Result.NotTarget -> Unit
+            }
+        }
         // Open Container forces wine prep so the user can browse the wine save dirs.
         if (!bootToContainer && app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId)) {
             preLaunchHtml5()
