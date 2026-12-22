@@ -136,10 +136,8 @@ sealed interface StoreLaunchPrep {
 
 /** The stores served through [StoreAdapter]; a store joins by adding its adapter here. */
 object StoreAdapters {
-    private val adapters: Map<GameSource, StoreAdapter> = listOf<StoreAdapter>(
-        EaStore,
-        UbisoftStoreAdapter,
-    ).associateBy { it.source }
+    // [Y91] Focus exclusively on Steam, Epic, and Custom games (disable standalone EA/Ubisoft stores).
+    private val adapters: Map<GameSource, StoreAdapter> = emptyMap()
 
     fun of(source: GameSource): StoreAdapter? = adapters[source]
 

@@ -48,7 +48,9 @@ object OptimizeRules {
     private const val FPS_UP = "FPS_UP"
 
     private val CAPS = listOf(60, 40, 30)
-    private val SCREENS = listOf(1920 to 1080, 1600 to 900, 1280 to 720, 960 to 544)
+    private val SCREENS_16_9 = listOf(1920 to 1080, 1600 to 900, 1280 to 720, 960 to 544)
+    // [Y91] Keep S24U 19.5:9 aspect ratio when Optimize steps resolution down.
+    private val SCREENS_19_5_9 = listOf(2340 to 1080, 1950 to 900, 1560 to 720, 1170 to 540)
 
     /** 구형 2D 엔진은 FPS를 낮추면 게임 자체가 느려질 수 있어 건드리지 않는다. null은 스팀 같은 스토어 게임이다. */
     private fun canChangeFps(engine: Engine?) = engine == null || engine == Engine.UNITY
@@ -126,7 +128,8 @@ object OptimizeRules {
         val height = t.screenSize.substringAfter('x').toIntOrNull() ?: return null
         // 4:3 화면을 쓰는 옛날 게임은 이미 작고, 비율을 바꾸면 찌그러진다.
         if (width * 10 < height * 15) return null
-        val (w, h) = SCREENS.firstOrNull { it.first < width } ?: return null
+        val ladder = if (width * 10 >= height * 20) SCREENS_19_5_9 else SCREENS_16_9
+        val (w, h) = ladder.firstOrNull { it.first < width } ?: return null
         return Step("$SCREEN:$w", t.copy(screenSize = "${w}x$h"), "$why 화면 크기를 ${w}x${h}로 낮춤")
     }
 

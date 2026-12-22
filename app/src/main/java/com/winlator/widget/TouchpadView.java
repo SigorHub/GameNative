@@ -315,14 +315,30 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
+        // [Y91] Query the renderer's exact viewport transform (handles Fit, Fill/Crop, Stretch, and promoted sub-windows).
+        com.winlator.renderer.XServerRenderer renderer = this.xServer.getRenderer();
+        if (renderer != null) {
+            android.graphics.RectF dst = new android.graphics.RectF();
+            android.graphics.RectF src = new android.graphics.RectF();
+            if (renderer.getDisplayViewport(dst, src) && dst.width() > 0f && dst.height() > 0f && src.width() > 0f && src.height() > 0f) {
+                float sx = src.width() / dst.width();
+                float sy = src.height() / dst.height();
+                float tx = src.left - dst.left * sx;
+                float ty = src.top - dst.top * sy;
+                XForm.set(this.xform, tx, ty, sx, sy);
+                return;
+            }
+        }
         ViewTransformation viewTransformation = new ViewTransformation();
         viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight);
         float invAspect = 1.0f / viewTransformation.aspect;
-        if (!this.xServer.getRenderer().isFullscreen()) {
+        if (renderer == null || !renderer.isFullscreen()) {
             XForm.makeTranslation(this.xform, -viewTransformation.viewOffsetX, -viewTransformation.viewOffsetY);
             XForm.scale(this.xform, invAspect, invAspect);
         } else {
-            XForm.makeScale(this.xform, invAspect, invAspect);
+            float sx = (float) innerWidth / Math.max(1, outerWidth);
+            float sy = (float) innerHeight / Math.max(1, outerHeight);
+            XForm.makeScale(this.xform, sx, sy);
         }
     }
 

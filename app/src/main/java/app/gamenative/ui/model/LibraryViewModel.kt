@@ -203,7 +203,8 @@ class LibraryViewModel @Inject constructor(
     // The first list waits for every local source's first read (or a short timeout) so it is
     // published whole instead of growing and reordering source by source.
     private val initialSourcesPending = java.util.Collections.synchronizedSet(
-        mutableSetOf("steam", "playHistory", "gog", "epic", "amazon", "store"),
+        // [Y91] Only Steam, PlayHistory, and Epic are active library sources.
+        mutableSetOf("steam", "playHistory", "epic"),
     )
     @Volatile private var initialSourcesReady: Boolean = false
 
@@ -326,18 +327,7 @@ class LibraryViewModel @Inject constructor(
             }
         }
 
-        // Collect GOG games
-        viewModelScope.launch(Dispatchers.IO) {
-            gogGameDao.getAll().collect { games ->
-                Timber.tag("LibraryViewModel").d("Collecting ${games.size} GOG games")
-                // Check if the list has actually changed before triggering a re-filter
-                if (gogGameList != games) {
-                    gogGameList = games
-                    onFilterApps(paginationCurrentPage)
-                }
-                onInitialSourceLoaded("gog")
-            }
-        }
+        // [Y91] GOG/Amazon/StoreGame DAO collectors disabled (Steam/Epic/Custom only).
 
         viewModelScope.launch(Dispatchers.IO) {
             epicGameDao.getAll().collect { games ->
@@ -350,28 +340,6 @@ class LibraryViewModel @Inject constructor(
                     onFilterApps(paginationCurrentPage)
                 }
                 onInitialSourceLoaded("epic")
-            }
-        }
-
-        viewModelScope.launch(Dispatchers.IO) {
-            amazonGameDao.getAll().collect { games ->
-                Timber.tag("LibraryViewModel").d("Collecting ${games.size} Amazon games")
-                val hasChanges = amazonGameList.size != games.size || amazonGameList != games
-                amazonGameList = games
-                if (hasChanges) {
-                    onFilterApps(paginationCurrentPage)
-                }
-                onInitialSourceLoaded("amazon")
-            }
-        }
-
-        viewModelScope.launch(Dispatchers.IO) {
-            storeGameDao.observeAll().collect { games ->
-                val hasChanges = storeGameList != games
-                storeGameList = games
-                if (hasChanges) onFilterApps(paginationCurrentPage)
-                onInitialSourceLoaded("store")
-                loadEmptyStoreTab()
             }
         }
 
@@ -760,15 +728,7 @@ class LibraryViewModel @Inject constructor(
                 } else {
                     Timber.tag("LibraryViewModel").d("No newly owned games discovered during refresh")
                 }
-                if (app.gamenative.service.gog.GOGService.hasStoredCredentials(context)) {
-                    Timber.tag("LibraryViewModel").i("Triggering GOG library refresh")
-                    app.gamenative.service.gog.GOGService.triggerLibrarySync(context)
-                }
-                if (AmazonService.hasStoredCredentials(context)) {
-                    Timber.tag("LibraryViewModel").i("Triggering Amazon library refresh")
-                    AmazonService.triggerLibrarySync(context)
-                }
-                StoreGames.refreshSignedIn(context)
+                // [Y91] GOG/Amazon/StoreGames refresh skipped (Steam/Epic/Custom only).
             } catch (e: Exception) {
                 Timber.tag("LibraryViewModel").e(e, "Failed to refresh owned games from server")
             } finally {
@@ -1321,11 +1281,8 @@ class LibraryViewModel @Inject constructor(
                 currentTab.showCustom
             }
 
-            val includeGOG = (if (currentTab == app.gamenative.ui.enums.LibraryTab.ALL) {
-                currentState.showGOGInLibrary
-            } else {
-                currentTab.showGoG
-            }) && GOGService.hasStoredCredentials(context)
+            // [Y91] GOG/Amazon/EA/Ubisoft standalone stores disabled.
+            val includeGOG = false
 
             val includeEpic = (if (currentTab == app.gamenative.ui.enums.LibraryTab.ALL) {
                 currentState.showEpicInLibrary
@@ -1333,13 +1290,9 @@ class LibraryViewModel @Inject constructor(
                 currentTab.showEpic
             }) && EpicService.hasStoredCredentials(context)
 
-            val hiddenStores = if (currentTab == app.gamenative.ui.enums.LibraryTab.ALL) currentState.storesHiddenInLibrary else emptySet()
+            val hiddenStores = emptySet<GameSource>()
 
-            val includeAmazon = (if (currentTab == app.gamenative.ui.enums.LibraryTab.ALL) {
-                currentState.showAmazonInLibrary
-            } else {
-                currentTab.showAmazon
-            }) && AmazonService.hasStoredCredentials(context)
+            val includeAmazon = false
 
             // Combine both lists and apply sort option
             val sortComparator: Comparator<LibraryEntry> = when (currentState.currentSortOption) {

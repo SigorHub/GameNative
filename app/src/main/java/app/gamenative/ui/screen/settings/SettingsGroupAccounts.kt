@@ -64,31 +64,22 @@ fun SettingsGroupAccounts() {
             }
         }
 
+        // [Y91] Ubisoft/EA standalone store controls removed; keep Rockstar sign-out only when signed in.
         var rockstarName by remember { mutableStateOf(RockstarAuthManager.nickname(context)) }
-        SettingsMenuLink(
-            colors = settingsTileColors(),
-            title = { Text(stringResource(R.string.settings_accounts_rockstar_title)) },
-            subtitle = {
-                Text(rockstarName ?: stringResource(R.string.settings_accounts_signed_out))
-            },
-            icon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
-            enabled = rockstarName != null,
-            onClick = {
-                rockstarName = null
-                scope.launch { RockstarAuthManager.logout(context.applicationContext) }
-            },
-        )
-
-        var ubisoftUploads by rememberSaveable { mutableStateOf(PrefManager.ubisoftCloudSaveUploads) }
-        SettingsSwitch(
-            colors = settingsTileColors(),
-            state = ubisoftUploads,
-            title = { Text(stringResource(R.string.settings_accounts_ubisoft_uploads_title)) },
-            subtitle = { Text(stringResource(R.string.settings_accounts_ubisoft_uploads_subtitle)) },
-            onCheckedChange = {
-                ubisoftUploads = it
-                PrefManager.ubisoftCloudSaveUploads = it
-            },
-        )
+        if (rockstarName != null) {
+            SettingsMenuLink(
+                colors = settingsTileColors(),
+                title = { Text(stringResource(R.string.settings_accounts_rockstar_title)) },
+                subtitle = {
+                    Text(rockstarName ?: stringResource(R.string.settings_accounts_signed_out))
+                },
+                icon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+                enabled = true,
+                onClick = {
+                    rockstarName = null
+                    scope.launch { RockstarAuthManager.logout(context.applicationContext) }
+                },
+            )
+        }
     }
 }

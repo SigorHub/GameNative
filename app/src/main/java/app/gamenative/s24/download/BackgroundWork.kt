@@ -21,7 +21,8 @@ import timber.log.Timber
 /** 화면을 끄거나 앱 밖으로 나가도 다운로드와 실행 준비가 이어지게 한다. */
 object BackgroundWork {
     private const val TAG = "S24Background"
-    private const val CHECK_INTERVAL_MS = 5_000L
+    private const val ACTIVE_INTERVAL_MS = 5_000L
+    private const val IDLE_INTERVAL_MS = 30_000L
 
     // 앱이 갑자기 멈춰도 잠금이 남지 않도록 시간을 정해 두고 계속 갱신한다.
     private const val LOCK_TIMEOUT_MS = 60_000L
@@ -58,26 +59,29 @@ object BackgroundWork {
                 .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "s24:download")
                 .apply { setReferenceCounted(false) }
             while (true) {
-                runCatching { update(cpu, wifi) }.onFailure { Timber.tag(TAG).w(it, "lock update failed") }
-                delay(CHECK_INTERVAL_MS)
+                val busy = runCatching { update(cpu, wifi) }
+                    .onFailure { Timber.tag(TAG).w(it, "lock update failed") }
+                    .getOrDefault(false)
+                delay(if (busy) ACTIVE_INTERVAL_MS else IDLE_INTERVAL_MS)
             }
         }
     }
 
-    private fun update(cpu: PowerManager.WakeLock, wifi: WifiManager.WifiLock) {
-        if (active || downloading()) {
+    private fun update(cpu: PowerManager.WakeLock, wifi: WifiManager.WifiLock): Boolean {
+        val busy = active || downloading()
+        if (busy) {
             cpu.acquire(LOCK_TIMEOUT_MS)
             if (!wifi.isHeld) wifi.acquire()
         } else {
             if (cpu.isHeld) cpu.release()
             if (wifi.isHeld) wifi.release()
         }
+        return busy
     }
 
+    // [Y91] Steam and Epic downloads only.
     private fun downloading(): Boolean = SteamService.hasRunningDownloads() ||
-        GOGService.hasActiveDownload() ||
-        EpicService.hasActiveDownload() ||
-        AmazonService.hasActiveDownload()
+        EpicService.hasActiveDownload()
 
     /** 배터리 절약 때문에 다운로드가 끊기지 않도록 예외를 한 번만 요청한다. */
     @SuppressLint("BatteryLife")

@@ -1,6 +1,8 @@
 package app.gamenative.ui.util
 
+import app.gamenative.PluviaApp
 import com.winlator.container.Container
+import com.winlator.renderer.ASurfaceRenderer
 import com.winlator.renderer.GLRenderer
 import com.winlator.renderer.VulkanRenderer
 import com.winlator.renderer.effects.ColorEffect
@@ -154,6 +156,18 @@ fun applyScreenEffectsConfig(renderer: GLRenderer, config: ScreenEffectsConfig) 
     }
 
     composer.setEffects(effects)
+    PluviaApp.touchpadView?.refreshTransform()
+}
+
+fun applyScreenEffectsConfig(renderer: ASurfaceRenderer, config: ScreenEffectsConfig) {
+    val outputScalingMode = when (config.scalingMode) {
+        ScreenEffectsConfig.SCALING_MODE_FILL -> VulkanRenderer.SCALE_FILL
+        ScreenEffectsConfig.SCALING_MODE_STRETCH,
+        ScreenEffectsConfig.SCALING_MODE_FSR -> VulkanRenderer.SCALE_STRETCH
+        else -> VulkanRenderer.SCALE_FIT
+    }
+    renderer.setOutputScalingMode(outputScalingMode)
+    PluviaApp.touchpadView?.refreshTransform()
 }
 
 fun applyScreenEffectsConfig(renderer: VulkanRenderer, config: ScreenEffectsConfig) {
@@ -198,4 +212,5 @@ fun applyScreenEffectsConfig(renderer: VulkanRenderer, config: ScreenEffectsConf
         config.contrast / 100f,
         config.gamma,
     )
+    PluviaApp.touchpadView?.refreshTransform()
 }

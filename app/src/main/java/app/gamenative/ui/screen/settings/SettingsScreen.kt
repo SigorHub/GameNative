@@ -69,6 +69,20 @@ import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.component.rememberBarBlurState
 import app.gamenative.ui.component.themedBar
 import app.gamenative.ui.component.themedHeaderOrNull
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import app.gamenative.s24.diag.DiagExport
+import app.gamenative.s24.ui.Y91Colors
+import app.gamenative.s24.ui.Y91Dimens
+import app.gamenative.ui.util.SnackbarManager
+import kotlinx.coroutines.launch
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.theme.ThemeBackdrop
 import app.gamenative.ui.theme.scaleAlpha
@@ -100,118 +114,227 @@ private fun SettingsScreenContent(
     onBack: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
-    val hasBackdrop = PluviaTheme.hasBackdrop
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val rowsFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     FocusOnOpen(rowsFocus, fallback = backFocus)
-    val barBlur = if (hasBackdrop) rememberBarBlurState(footer = false) else null
+    var showAdvanced by remember { mutableStateOf(false) }
+    var wifiOnly by remember { mutableStateOf(PrefManager.downloadOnWifiOnlySetting) }
+    var showFps by remember { mutableStateOf(PrefManager.showFps) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .focusOnNavigationKey(rowsFocus, fallback = backFocus)
-            .then(
-                if (hasBackdrop) {
-                    Modifier
-                } else {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                PluviaTheme.colors.surfacePanel,
-                                MaterialTheme.colorScheme.background,
-                                MaterialTheme.colorScheme.background,
-                            ),
-                        ),
-                    )
-                },
-            ),
+            .background(Y91Colors.Canvas)
+            .focusOnNavigationKey(rowsFocus, fallback = backFocus),
     ) {
-        ThemeBackdrop(modifier = Modifier.barBlurSource(barBlur))
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .displayCutoutPadding(),
+                .padding(horizontal = Y91Dimens.SafeHorizontal),
         ) {
             SettingsHeader(
                 onBack = onBack,
                 backFocus = backFocus,
-                modifier = Modifier
-                    .then(
-                        themedHeaderOrNull()?.let { Modifier.themedBar(it, contentBelow = true, blurState = barBlur) }
-                            ?: Modifier,
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(vertical = 12.dp),
             )
 
-            // Scrollable content
+            // Scrollable content: frequently-used Y91 Korean controls first; legacy Winlator settings under "고급"
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .focusRequester(rowsFocus)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "자주 쓰는 설정",
+                    color = Y91Colors.Accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
 
-                // Emulation section
-                SettingsSection(
-                    title = stringResource(R.string.settings_emulation_title),
-                    icon = Icons.Default.Gamepad,
-                    iconTint = PluviaTheme.colors.accentCyan,
+                // Wi-Fi only download toggle
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Y91Colors.Surface,
+                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SettingsGroupEmulation()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                wifiOnly = !wifiOnly
+                                PrefManager.downloadOnWifiOnlySetting = wifiOnly
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Wi-Fi에서만 다운로드", color = Y91Colors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("모바일 데이터로 받을 때 한 번 더 확인합니다.", color = Y91Colors.TextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = wifiOnly,
+                            onCheckedChange = {
+                                wifiOnly = it
+                                PrefManager.downloadOnWifiOnlySetting = it
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Y91Colors.AccentOn,
+                                checkedTrackColor = Y91Colors.Accent,
+                            ),
+                        )
+                    }
                 }
 
-                // Game launcher accounts section
-                SettingsSection(
-                    title = stringResource(R.string.settings_accounts_title),
-                    icon = Icons.Default.ManageAccounts,
-                    iconTint = PluviaTheme.colors.accentCyan,
+                // Default FPS HUD toggle
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Y91Colors.Surface,
+                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SettingsGroupAccounts()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showFps = !showFps
+                                PrefManager.showFps = showFps
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("게임 중 FPS·온도 HUD 기본 표시", color = Y91Colors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("게임 중 빠른 메뉴에서도 언제든 켜고 끌 수 있습니다.", color = Y91Colors.TextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = showFps,
+                            onCheckedChange = {
+                                showFps = it
+                                PrefManager.showFps = it
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Y91Colors.AccentOn,
+                                checkedTrackColor = Y91Colors.Accent,
+                            ),
+                        )
+                    }
                 }
 
-                // Performance section
-                SettingsSection(
-                    title = stringResource(R.string.settings_performance_title),
-                    icon = Icons.Default.Speed,
-                    iconTint = PluviaTheme.colors.accentWarning,
+                // Export diagnostics zip
+                Surface(
+                    onClick = {
+                        scope.launch {
+                            DiagExport.exportAndNotify(context.applicationContext, null)
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Y91Colors.Surface,
+                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SettingsGroupPerformance()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("진단 파일(zip) 저장", color = Y91Colors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("문서/Y91/Diag 폴더에 로그와 설정 요약만 저장합니다.", color = Y91Colors.TextSecondary, fontSize = 12.sp)
+                        }
+                        Text("저장", color = Y91Colors.Accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
                 }
 
-                // Interface section
-                SettingsSection(
-                    title = stringResource(R.string.settings_interface_title),
-                    icon = Icons.Default.Palette,
-                    iconTint = PluviaTheme.colors.accentPurple,
+                // Collapsible Advanced (original GameNative / Winlator settings)
+                Surface(
+                    onClick = { showAdvanced = !showAdvanced },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Y91Colors.SurfaceElevated,
+                    border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SettingsGroupInterface(
-                        appTheme = appTheme,
-                        paletteStyle = paletteStyle,
-                        onAppTheme = onAppTheme,
-                        onPaletteStyle = onPaletteStyle,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text("고급 설정 (에뮬레이션 · 성능 · 인터페이스 · 정보)", color = Y91Colors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(if (showAdvanced) "눌러서 접기" else "세부 Winlator / 드라이버 설정이 필요할 때만 열어보세요.", color = Y91Colors.TextSecondary, fontSize = 12.sp)
+                        }
+                        Icon(
+                            imageVector = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = Y91Colors.Accent,
+                        )
+                    }
                 }
 
-                // Info section
-                SettingsSection(
-                    title = stringResource(R.string.settings_info_title),
-                    icon = Icons.Default.Info,
-                    iconTint = PluviaTheme.colors.accentSuccess,
-                ) {
-                    SettingsGroupInfo()
-                }
+                if (showAdvanced) {
+                    SettingsSection(
+                        title = stringResource(R.string.settings_emulation_title),
+                        icon = Icons.Default.Gamepad,
+                        iconTint = Y91Colors.Accent,
+                    ) {
+                        SettingsGroupEmulation()
+                    }
 
-                // Debug section
-                SettingsSection(
-                    title = stringResource(R.string.settings_debug_title),
-                    icon = Icons.Default.BugReport,
-                    iconTint = PluviaTheme.colors.accentWarning,
-                ) {
-                    SettingsGroupDebug()
+                    SettingsSection(
+                        title = stringResource(R.string.settings_accounts_title),
+                        icon = Icons.Default.ManageAccounts,
+                        iconTint = Y91Colors.Accent,
+                    ) {
+                        SettingsGroupAccounts()
+                    }
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_performance_title),
+                        icon = Icons.Default.Speed,
+                        iconTint = Y91Colors.Warning,
+                    ) {
+                        SettingsGroupPerformance()
+                    }
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_interface_title),
+                        icon = Icons.Default.Palette,
+                        iconTint = Y91Colors.Accent,
+                    ) {
+                        SettingsGroupInterface(
+                            appTheme = appTheme,
+                            paletteStyle = paletteStyle,
+                            onAppTheme = onAppTheme,
+                            onPaletteStyle = onPaletteStyle,
+                        )
+                    }
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_info_title),
+                        icon = Icons.Default.Info,
+                        iconTint = Y91Colors.Success,
+                    ) {
+                        SettingsGroupInfo()
+                    }
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_debug_title),
+                        icon = Icons.Default.BugReport,
+                        iconTint = Y91Colors.Warning,
+                    ) {
+                        SettingsGroupDebug()
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))

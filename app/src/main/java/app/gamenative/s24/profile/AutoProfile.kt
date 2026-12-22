@@ -11,6 +11,8 @@ import app.gamenative.s24.detect.ExeChoice
 import app.gamenative.s24.detect.ExeSelector
 import app.gamenative.s24.detect.GameRoot
 import app.gamenative.s24.input.TouchPresets
+import app.gamenative.s24.runner.RunnerKind
+import app.gamenative.s24.runner.SmartRunnerRouter
 import app.gamenative.s24.session.S24State
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
@@ -25,7 +27,10 @@ object AutoProfile {
     const val EXTRA_ENGINE = "s24.engine"
     const val EXTRA_EVIDENCE = "s24.evidence"
     const val EXTRA_ROUTE = "s24.route"
+    const val EXTRA_RUNNER_REASON = "s24.runnerReason"
     const val ROUTE_WEBVIEW = "WEBVIEW"
+    const val ROUTE_EASYRPG = "EASYRPG"
+    const val ROUTE_MKXPZ = "MKXPZ"
     const val ROUTE_WINE = "WINE"
 
     private const val PROFILE_VERSION = "1"
@@ -96,16 +101,27 @@ object AutoProfile {
                 .withPrefix(prefix)
 
         val container by lazy { ContainerUtils.getOrCreateContainer(context, appId) }
+        val decision = SmartRunnerRouter.decideFor(context, appId, root, detection)
 
-        if (engine.isWeb && !wineRequested) {
+        if (decision.kind == RunnerKind.WEBVIEW && engine.isWeb && !wineRequested) {
             // WebView는 exe를 쓰지 않으므로 정하지 못해도 묻지 않는다.
             val exe = (choice as? ExeChoice.Chosen)?.path.orEmpty()
             val data = PresetTable.webView(ContainerUtils.toContainerData(container), engine, exe)
             if (ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")) {
-                finish(context, appId, detection, ROUTE_WEBVIEW)
-                return Result.Applied("${engine.label} 게임으로 인식했습니다.")
+                finish(context, appId, detection, ROUTE_WEBVIEW, decision.reason)
+                return Result.Applied(decision.reason)
             }
             Timber.tag(TAG).w("webview route rejected, falling back to wine")
+        }
+
+        if (decision.kind.isNativeRpgMaker) {
+            // [Y91] EasyRPG / mkxp-z 전용 실행기 경로: Wine 프리셋도 폴백용으로 함께 준비해 둔다.
+            val exe = (choice as? ExeChoice.Chosen)?.path.orEmpty()
+            val data = PresetTable.wine(ContainerUtils.toContainerData(container), engine, exe)
+            ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")
+            val route = if (decision.kind == RunnerKind.EASYRPG) ROUTE_EASYRPG else ROUTE_MKXPZ
+            finish(context, appId, detection, route, decision.reason)
+            return Result.Applied(decision.reason)
         }
 
         val exe = when (choice) {
@@ -119,13 +135,13 @@ object AutoProfile {
         if (!ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")) {
             return Result.Failed("설정을 저장하지 못했습니다. 다시 실행해 주세요. (E-03)")
         }
-        finish(context, appId, detection, ROUTE_WINE)
+        finish(context, appId, detection, ROUTE_WINE, decision.reason)
         S24State.clearWineRequest(context, appId)
         return Result.Applied(message(engine, detection.needsRtp, root))
     }
 
     // 중간에 실패하면 다음 실행 때 처음부터 다시 하도록 버전은 맨 끝에 한 번에 저장한다.
-    private fun finish(context: Context, appId: String, detection: Detection, route: String) {
+    private fun finish(context: Context, appId: String, detection: Detection, route: String, reason: String = "") {
         val container = ContainerUtils.getContainer(context, appId)
         if (route == ROUTE_WINE) {
             runCatching { TouchPresets.apply(context, container, detection.engine) }
@@ -136,6 +152,7 @@ object AutoProfile {
         container.putExtra(EXTRA_ENGINE, detection.engine.name)
         container.putExtra(EXTRA_EVIDENCE, detection.evidence)
         container.putExtra(EXTRA_ROUTE, route)
+        if (reason.isNotEmpty()) container.putExtra(EXTRA_RUNNER_REASON, reason)
         container.putExtra(EXTRA_PROFILE_VERSION, PROFILE_VERSION)
         container.saveData()
     }

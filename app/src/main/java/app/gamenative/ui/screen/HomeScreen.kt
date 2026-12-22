@@ -14,15 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.gamenative.ui.component.LocalBarBlur
-import app.gamenative.ui.component.barBlurSource
-import app.gamenative.ui.component.rememberBarBlurState
+import app.gamenative.s24.ui.Y91HomeScreen
 import app.gamenative.ui.enums.HomeDestination
 import app.gamenative.ui.model.HomeViewModel
 import app.gamenative.ui.screen.downloads.HomeDownloadsScreen
-import app.gamenative.ui.screen.library.HomeLibraryScreen
 import app.gamenative.ui.theme.PluviaTheme
-import app.gamenative.ui.theme.ThemeBackdrop
 
 @Composable
 fun HomeScreen(
@@ -50,37 +46,27 @@ fun HomeScreen(
         }
     }
 
-    val content: @Composable () -> Unit = {
-        when (homeState.currentDestination) {
-            HomeDestination.Library -> HomeLibraryScreen(
-                onClickPlay = onClickPlay,
-                onTestGraphics = onTestGraphics,
-                onPlayWithDiagnostics = onPlayWithDiagnostics,
-                onAiDebugRun = onAiDebugRun,
-                onNavigateRoute = onNavigateRoute,
-                onLogout = onLogout,
-                onGoOnline = onGoOnline,
-                onDownloadsClick = { viewModel.onDestination(HomeDestination.Downloads) },
-                isOffline = isOffline,
-                isSteamConnected = isSteamConnected,
-            )
-            HomeDestination.Downloads -> HomeDownloadsScreen(
-                onBack = { viewModel.onDestination(HomeDestination.Library) },
-                onClickPlay = onClickPlay,
-                onTestGraphics = onTestGraphics,
-                onPlayWithDiagnostics = onPlayWithDiagnostics,
-                onAiDebugRun = onAiDebugRun,
-            )
-        }
-    }
-    val barBlur = rememberBarBlurState()
-    if (PluviaTheme.hasBackdrop) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            ThemeBackdrop(modifier = Modifier.barBlurSource(barBlur))
-            if (barBlur == null) content() else CompositionLocalProvider(LocalBarBlur provides barBlur, content)
-        }
-    } else {
-        if (barBlur == null) content() else CompositionLocalProvider(LocalBarBlur provides barBlur, content)
+    // [Y91] Replace heavy Haze-blurred HomeLibraryScreen with lightweight Obsidian × Ice Blue Y91HomeScreen.
+    when (homeState.currentDestination) {
+        HomeDestination.Library -> Y91HomeScreen(
+            onClickPlay = onClickPlay,
+            onTestGraphics = onTestGraphics,
+            onPlayWithDiagnostics = onPlayWithDiagnostics,
+            onAiDebugRun = onAiDebugRun,
+            onNavigateRoute = onNavigateRoute,
+            onLogout = onLogout,
+            onGoOnline = onGoOnline,
+            onDownloadsClick = { viewModel.onDestination(HomeDestination.Downloads) },
+            isOffline = isOffline,
+            isSteamConnected = isSteamConnected,
+        )
+        HomeDestination.Downloads -> HomeDownloadsScreen(
+            onBack = { viewModel.onDestination(HomeDestination.Library) },
+            onClickPlay = onClickPlay,
+            onTestGraphics = onTestGraphics,
+            onPlayWithDiagnostics = onPlayWithDiagnostics,
+            onAiDebugRun = onAiDebugRun,
+        )
     }
 }
 

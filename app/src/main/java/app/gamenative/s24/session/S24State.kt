@@ -46,10 +46,29 @@ object S24State {
         return true
     }
 
-    /** 다음 실행부터 WebView 대신 Wine으로 돌린다. */
+    /** 다음 실행부터 WebView/전용 실행기 대신 Wine으로 돌린다. */
     fun requestWine(context: Context, appId: String) = prefs(context).edit().putBoolean(WINE_PREFIX + appId, true).apply()
 
     fun isWineRequested(context: Context, appId: String): Boolean = prefs(context).getBoolean(WINE_PREFIX + appId, false)
 
     fun clearWineRequest(context: Context, appId: String) = prefs(context).edit().remove(WINE_PREFIX + appId).apply()
+
+    /** [Y91] 게임별 수동 실행기 지정 ("EASYRPG", "MKXPZ", "WEBVIEW", "WINE", null=자동). */
+    fun runnerOverride(context: Context, appId: String): String? = prefs(context).getString("runner:$appId", null)
+
+    fun setRunnerOverride(context: Context, appId: String, runnerId: String?) {
+        val editor = prefs(context).edit()
+        if (runnerId.isNullOrEmpty() || runnerId.equals("AUTO", ignoreCase = true)) {
+            editor.remove("runner:$appId")
+            editor.remove(WINE_PREFIX + appId)
+        } else {
+            editor.putString("runner:$appId", runnerId)
+            if (runnerId.equals("WINE", ignoreCase = true)) {
+                editor.putBoolean(WINE_PREFIX + appId, true)
+            } else {
+                editor.remove(WINE_PREFIX + appId)
+            }
+        }
+        editor.apply()
+    }
 }

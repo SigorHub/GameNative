@@ -40,13 +40,12 @@ import app.gamenative.ui.theme.ThemedAlertDialog
  */
 @Composable
 fun FrontendSyncDialog(onDismiss: () -> Unit) {
+    // [Y91] Steam, Epic, and Custom games only.
     val sources = listOf(
         GameSource.STEAM to stringResource(R.string.frontend_sync_source_steam),
         GameSource.EPIC to stringResource(R.string.frontend_sync_source_epic),
-        GameSource.GOG to stringResource(R.string.frontend_sync_source_gog),
-        GameSource.AMAZON to stringResource(R.string.frontend_sync_source_amazon),
         GameSource.CUSTOM_GAME to stringResource(R.string.frontend_sync_source_custom),
-    ) + StoreAdapters.all.map { it.source to it.displayName }
+    )
     // Buffered changes: source → (newPath, deleteOldFiles). Applied only on OK.
     val pendingChanges = remember { mutableStateMapOf<GameSource, Pair<String, Boolean>>() }
 

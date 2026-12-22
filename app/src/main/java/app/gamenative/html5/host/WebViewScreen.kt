@@ -71,7 +71,13 @@ import app.gamenative.html5.shim.SteamworksJsBridge
 import app.gamenative.runtime.WebViewContainer
 import app.gamenative.service.SteamService
 import app.gamenative.ui.component.PerformanceQuickMenuState
+import app.gamenative.s24.display.DisplayAutoConfig
+import app.gamenative.s24.display.DisplayScaleMode
+import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenu
+import app.gamenative.s24.display.DisplayAutoConfig
+import app.gamenative.s24.display.DisplayScaleMode
+import app.gamenative.s24.ui.Y91InGameMenu
 import app.gamenative.ui.component.QuickMenuAction
 import app.gamenative.ui.data.PerformanceHudConfig
 import app.gamenative.ui.enums.Orientation
@@ -878,7 +884,27 @@ fun WebViewScreen(
 
     rememberHtml5FpsCounter(isPerformanceHudEnabled, context, webView, webViewFps)
 
-    // [S24] 60Hz 요청과 시작 실패 안내
+    // [S24] 60Hz 요청과 시작 실패 안내 + [Y91] 저장된 화면 맞춤(맞춤/꽉 채움/늘리기) 적용
+    LaunchedEffect(saveSyncInboundComplete, appId) {
+        if (!saveSyncInboundComplete) return@LaunchedEffect
+        val savedMode = withContext(Dispatchers.IO) {
+            runCatching {
+                if (app.gamenative.utils.ContainerUtils.hasContainer(context, appId)) {
+                    app.gamenative.s24.display.DisplayAutoConfig.getScaleMode(
+                        app.gamenative.utils.ContainerUtils.getContainer(context, appId),
+                    )
+                } else {
+                    app.gamenative.s24.display.DisplayScaleMode.FIT
+                }
+            }.getOrDefault(app.gamenative.s24.display.DisplayScaleMode.FIT)
+        }
+        // Apply right away and again after page bootstrap settles
+        kotlinx.coroutines.delay(400)
+        webView.evaluateJavascript("window.__gnSetDisplayMode && window.__gnSetDisplayMode('${savedMode.id}');", null)
+        kotlinx.coroutines.delay(1_200)
+        webView.evaluateJavascript("window.__gnSetDisplayMode && window.__gnSetDisplayMode('${savedMode.id}');", null)
+    }
+
     if (profile?.engine == EnginePackId.RMMV) {
         S24WebViewGuard(appId, webView, pageRequested = saveSyncInboundComplete, exitSession = exitSession)
     }
@@ -932,9 +958,68 @@ fun WebViewScreen(
             )
         }
 
+        var showAdvancedQuickMenu by remember { mutableStateOf(false) }
+        var currentScaleMode by remember(appId) {
+            mutableStateOf(
+                runCatching {
+                    if (app.gamenative.utils.ContainerUtils.hasContainer(context, appId)) {
+                        DisplayAutoConfig.getScaleMode(app.gamenative.utils.ContainerUtils.getContainer(context, appId))
+                    } else DisplayScaleMode.FIT
+                }.getOrDefault(DisplayScaleMode.FIT),
+            )
+        }
+
+        Y91InGameMenu(
+            isVisible = showQuickMenu && !showAdvancedQuickMenu,
+            scaleMode = currentScaleMode,
+            onScaleModeChange = { mode ->
+                currentScaleMode = mode
+                webView.evaluateJavascript("window.__gnSetDisplayMode && window.__gnSetDisplayMode('${mode.id}');", null)
+                runCatching {
+                    if (app.gamenative.utils.ContainerUtils.hasContainer(context, appId)) {
+                        DisplayAutoConfig.setScaleMode(app.gamenative.utils.ContainerUtils.getContainer(context, appId), mode)
+                    }
+                }
+            },
+            showFpsControls = false,
+            fpsLimiterEnabled = false,
+            fpsTarget = 60,
+            onFpsSelect = {},
+            touchControlsVisible = container.overlayVisible,
+            onToggleTouchControls = {
+                val nextVisible = !container.overlayVisible
+                container = container.copy(overlayVisible = nextVisible)
+                persistContainer(container, "overlayVisible persist failed")
+                PluviaApp.inputControlsView?.let { icv ->
+                    icv.setShowTouchscreenControls(nextVisible)
+                    icv.visibility = if (nextVisible) View.VISIBLE else View.GONE
+                    icv.invalidate()
+                }
+            },
+            hudEnabled = isPerformanceHudEnabled,
+            onToggleHud = {
+                isPerformanceHudEnabled = !isPerformanceHudEnabled
+                PrefManager.showFps = isPerformanceHudEnabled
+            },
+            onOpenKeyboard = null,
+            onOpenAdvancedMenu = { showAdvancedQuickMenu = true },
+            onExitGame = {
+                showQuickMenu = false
+                showAdvancedQuickMenu = false
+                exitSession()
+            },
+            onDismiss = {
+                showQuickMenu = false
+                showAdvancedQuickMenu = false
+            },
+        )
+
         QuickMenu(
-            isVisible = showQuickMenu,
-            onDismiss = { showQuickMenu = false },
+            isVisible = showQuickMenu && showAdvancedQuickMenu,
+            onDismiss = {
+                showQuickMenu = false
+                showAdvancedQuickMenu = false
+            },
             performance = PerformanceQuickMenuState(
                 hudEnabled = isPerformanceHudEnabled,
                 hudConfig = performanceHudConfig,

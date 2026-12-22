@@ -268,7 +268,10 @@ class MainActivity : ComponentActivity() {
         controllerInputManager = getSystemService(Context.INPUT_SERVICE) as InputManager
         controllerInputManager?.registerInputDeviceListener(controllerDeviceListener, null)
 
-        ContainerUtils.setContainerDefaults(applicationContext)
+        // [Y91] Move EGL/GPU container defaults probing off the UI thread for faster cold start.
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            ContainerUtils.setContainerDefaults(applicationContext)
+        }
 
         handleLaunchIntent(intent)
 
@@ -532,11 +535,7 @@ class MainActivity : ComponentActivity() {
             SteamService.stop()
         }
 
-        // A download or sync outlives the activity, as it does when the task is removed.
-        if (GOGService.isRunning && !isChangingConfigurations && !GOGService.hasActiveOperations()) {
-            Timber.i("Stopping GOG Service")
-            GOGService.stop()
-        }
+        // [Y91] GOGService disabled (Steam/Epic/Custom only).
 
         if (EpicService.isRunning && !isChangingConfigurations && !EpicService.hasActiveOperations()) {
             Timber.i("Stopping EpicService - app destroyed")
@@ -601,11 +600,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Restart GOG service if it went down
-        if (GOGService.hasStoredCredentials(this) && !GOGService.isRunning) {
-            Timber.i("GOG service was down on resume - restarting")
-            GOGService.start(this)
-        }
+        // [Y91] GOGService auto-restart disabled.
 
         // Restart EpicService if it went down and user is authenticated
         if (EpicService.hasStoredCredentials(this) &&
@@ -702,13 +697,7 @@ class MainActivity : ComponentActivity() {
             SteamService.stop()
         }
 
-        // Stop GOGService if running and no downloads in progress
-        if (GOGService.isRunning && !isChangingConfigurations) {
-            if(!GOGService.hasActiveOperations()) {
-                Timber.i("Stopping GOG Service - no active operations")
-                GOGService.stop()
-            }
-        }
+        // [Y91] GOGService stop hook removed (disabled).
 
         // Stop EpicService if running, unless there are active downloads or sync operations
         if (EpicService.isRunning && !isChangingConfigurations) {

@@ -81,6 +81,25 @@ jobs:
           sed -i '/settings_info_/!s/GameNative/Y91/g' app/src/main/res/values*/strings.xml
           grep -q '<string name="app_name">Y91</string>' app/src/main/res/values/strings.xml
 
+      # [Y91] Stage prebuilt arm64-v8a native RPG Maker runners (EasyRPG 0.8.1.1 + mkxp-z 1.0.2)
+      - name: Stage native RPG Maker runners (EasyRPG + mkxp-z)
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/y91-runners"
+          mkdir -p "$STAGE/easyrpg" "$STAGE/mkxpz" app/src/main/jniLibs/arm64-v8a
+          curl -fsSL --retry 3 -o "$STAGE/easyrpg.apk" \
+            "https://easyrpg.org/downloads/player/0.8.1.1/easyrpg-player-0.8.1.1-android.apk"
+          curl -fsSL --retry 3 -o "$STAGE/mkxpz.apk" \
+            "https://github.com/BookerRues9/mkxp-z-android-reworked/releases/download/1.0.2/mkxp-z-0.3.0-arm64-v8a-release.apk"
+          unzip -oq "$STAGE/easyrpg.apk" "lib/arm64-v8a/libeasyrpg_android.so" -d "$STAGE/easyrpg"
+          unzip -oq "$STAGE/mkxpz.apk" "lib/arm64-v8a/*.so" -d "$STAGE/mkxpz"
+          cp -f "$STAGE/easyrpg/lib/arm64-v8a/libeasyrpg_android.so" app/src/main/jniLibs/arm64-v8a/
+          for so in libSDL2.so libSDL2_image.so libSDL2_sound.so libSDL2_ttf.so libmkxp-z.so libopenal.so libruby.so; do
+            cp -f "$STAGE/mkxpz/lib/arm64-v8a/$so" app/src/main/jniLibs/arm64-v8a/
+          done
+          ls -lh app/src/main/jniLibs/arm64-v8a/lib{SDL2,easyrpg_android,mkxp-z,ruby}.so
+          rm -rf "$STAGE"
+
       # Libraries packed straight into the APK have the upstream data folder compiled in. Same length, so it is
       # swapped in place. Only paths: names of Java classes keep app.gamenative.
       - name: Fix data paths in packed libraries

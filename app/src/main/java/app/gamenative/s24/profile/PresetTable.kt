@@ -22,12 +22,13 @@ object PresetTable {
 
     private val RM2K = Preset("640x480", "cnc-ddraw", JAPANESE, fpsCap = 60, touchscreenMode = false)
     private val RGSS = Preset("640x480", "dxvk", JAPANESE, fpsCap = 60, touchscreenMode = false)
+    // [Y91] S24U 19.5:9 default (1560x720) for wide/3D/store games; Wolf uses 1280x720 (4:3/16:9 fixed windows auto-scaled by renderer).
     private val WOLF = Preset("1280x720", "dxvk", JAPANESE, fpsCap = 60, touchscreenMode = false)
     private val UNITY = Preset(
-        "1280x720", "dxvk", KOREAN, fpsCap = 30, touchscreenMode = true,
+        Container.DEFAULT_SCREEN_SIZE_19_5_9, "dxvk", KOREAN, fpsCap = 30, touchscreenMode = true,
         envVars = mapOf("DXVK_CONFIG" to "dxvk.numCompilerThreads=3"),
     )
-    private val OTHER = Preset("1280x720", "dxvk", KOREAN, fpsCap = 60, touchscreenMode = true)
+    private val OTHER = Preset(Container.DEFAULT_SCREEN_SIZE_19_5_9, "dxvk", KOREAN, fpsCap = 60, touchscreenMode = true)
 
     fun of(engine: Engine): Preset = when (engine) {
         Engine.RM2K -> RM2K

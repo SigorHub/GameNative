@@ -93,7 +93,7 @@ class PluviaApp : SplitCompatApplication() {
         }
 
         NetworkMonitor.init(this)
-        app.gamenative.service.store.StoreGames.attach(this)
+        // [Y91] StoreGames (EA/Ubisoft standalone), GOGConstants, and GOG/Amazon path migration disabled.
 
         // Init our custom crash handler.
         CrashHandler.initialize(this)
@@ -116,14 +116,11 @@ class PluviaApp : SplitCompatApplication() {
         NexusAuthManager.initialize(this)
         FrontendSyncManager.init(this)
 
-        // Initialize GOGConstants
-        app.gamenative.service.gog.GOGConstants.init(this)
+        // [Y91] GOGConstants & GOG/Amazon migration skipped (Steam/Epic/Custom only).
 
         DownloadService.populateDownloadService(this)
         app.gamenative.s24.download.BackgroundWork.start(this, appScope) // [S24]
         app.gamenative.s24.session.SessionGuard.start(this, appScope)
-
-        migrateGogAmazonPaths()
 
         appScope.launch {
             ContainerMigrator.migrateLegacyContainersIfNeeded(
@@ -179,27 +176,29 @@ class PluviaApp : SplitCompatApplication() {
                 properties.filterKeys { it.startsWith("$") }.toMutableMap().apply { put("url", trimmed) }
             }
         }
-        // [S24] no key, no analytics.
-        if (BuildConfig.POSTHOG_API_KEY.isNotEmpty()) PostHogAndroid.setup(this, postHogConfig)
-        com.posthog.PostHog.register("build_flavor", BuildConfig.FLAVOR)
-        DeviceInfo.registerSuperProperties(this)
-        Thread({ DeviceInfo.registerGpuSuperProperties(applicationContext) }, "device-info").apply { isDaemon = true }.start()
-
-        if (PrefManager.usageAnalyticsEnabled) {
-            com.posthog.PostHog.capture(
-                event = "\$set",
-                properties = mapOf(
-                    "\$set" to mapOf("recommendation_enabled" to PrefManager.showRecommendations),
-                ),
-            )
+        // [Y91] Skip PostHog, GPU super-properties thread, and PlayIntegrity completely on personal Y91 builds.
+        if (BuildConfig.POSTHOG_API_KEY.isNotEmpty()) {
+            PostHogAndroid.setup(this, postHogConfig)
+            com.posthog.PostHog.register("build_flavor", BuildConfig.FLAVOR)
+            DeviceInfo.registerSuperProperties(this)
+            Thread({ DeviceInfo.registerGpuSuperProperties(applicationContext) }, "device-info").apply { isDaemon = true }.start()
+            if (PrefManager.usageAnalyticsEnabled) {
+                com.posthog.PostHog.capture(
+                    event = "\$set",
+                    properties = mapOf(
+                        "\$set" to mapOf("recommendation_enabled" to PrefManager.showRecommendations),
+                    ),
+                )
+            }
         }
 
-        PlayIntegrity.warmUp(this)
+        if (BuildConfig.APPLICATION_ID == "app.gamenative") {
+            PlayIntegrity.warmUp(this)
+        }
 
-        Thread {
-            PowerManager.initialize(this)
-            DeviceInfo.registerPowerSuperProperties()
-        }.start()
+        appScope.launch {
+            PowerManager.initialize(this@PluviaApp)
+        }
     }
 
     /**
@@ -453,7 +452,8 @@ class PluviaApp : SplitCompatApplication() {
                     val result = when {
                         aspectRatio < 1.5f -> Container.DEFAULT_SCREEN_SIZE_4_3  // 4:3 aspect ratio devices
                         aspectRatio < 1.7f -> Container.DEFAULT_SCREEN_SIZE_16_10  // 16:10 aspect ratio devices
-                        else -> Container.DEFAULT_SCREEN_SIZE_16_9  // 16:9 and wider aspect ratio devices
+                        aspectRatio >= 2.0f -> Container.DEFAULT_SCREEN_SIZE_19_5_9  // [Y91] S24U / ultra-wide 19.5:9+ devices
+                        else -> Container.DEFAULT_SCREEN_SIZE_16_9  // 16:9 devices
                     }
                     cachedDefaultScreenSize = result
                     result

@@ -130,18 +130,24 @@
     // measures clientWidth/Height, NOT innerWidth/Height: a canvas wider than the screen (Ark's Wonder Dungeon,
     // 1104px vs ~833 CSS px) overflows before the first fit, the layout viewport grows to contain it, and
     // innerWidth reports that grown width -- the fit then keeps the canvas oversized and cropped.
-    function minFitRealScale() {
+        function minFitRealScale() {
         var w = this._width || 0, h = this._height || 0;
         var de = document.documentElement;
         var sw = (de && de.clientWidth) || window.innerWidth || 0;
         var sh = (de && de.clientHeight) || window.innerHeight || 0;
-        this._realScale = (w > 0 && h > 0 && sw > 0 && sh > 0) ? Math.min(sw / w, sh / h) : 1;
+        if (w <= 0 || h <= 0 || sw <= 0 || sh <= 0) {
+            this._realScale = 1;
+            return;
+        }
+        var mode = window.__gnDisplayMode || 'fit';
+        this._realScale = (mode === 'fill') ? Math.max(sw / w, sh / h) : Math.min(sw / w, sh / h);
     }
     function reassertStretchFit(G) {
         if (!G) return;
         G._stretchEnabled = true;
         if (window.Imported && Imported.YEP_CoreEngine) G._updateRealScale = minFitRealScale;
         try { G._updateAllElements && G._updateAllElements(); } catch (_) {}
+        try { window.__gnApplyDisplayMode && window.__gnApplyDisplayMode(); } catch (_) {}
     }
     patchWhenReady(function () {
         if (!window.Graphics || typeof Graphics.initialize !== 'function') return false;

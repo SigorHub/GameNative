@@ -8,10 +8,8 @@ import app.gamenative.service.epic.EpicService
 import app.gamenative.service.gog.GOGService
 
 object PlatformAuthUtils {
+    // [Y91] Steam and Epic only.
     fun isSignedInToAnyPlatform(context: Context): Boolean =
         SteamService.isLoggedIn ||
-        GOGService.hasStoredCredentials(context) ||
-        EpicService.hasStoredCredentials(context) ||
-        AmazonService.hasStoredCredentials(context) ||
-        StoreGames.anySignedIn(context)
+        EpicService.hasStoredCredentials(context)
 }
