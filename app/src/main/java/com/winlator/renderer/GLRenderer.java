@@ -514,9 +514,9 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         }
         com.winlator.renderer.effects.ScalingModeEffect sme =
             effectComposer.getEffect(com.winlator.renderer.effects.ScalingModeEffect.class);
-        if (sme != null && sme.mode == com.winlator.renderer.effects.ScalingModeEffect.Mode.STRETCH) {
+        if (sme != null && sme.getMode() == com.winlator.renderer.effects.ScalingModeEffect.Mode.STRETCH) {
             outDst.set(0f, 0f, surfaceWidth, surfaceHeight);
-        } else if (sme != null && sme.mode == com.winlator.renderer.effects.ScalingModeEffect.Mode.FILL) {
+        } else if (sme != null && sme.getMode() == com.winlator.renderer.effects.ScalingModeEffect.Mode.FILL) {
             float scale = Math.max(surfaceWidth / srcW, surfaceHeight / srcH);
             float dstW = srcW * scale;
             float dstH = srcH * scale;
