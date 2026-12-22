@@ -81,6 +81,17 @@ jobs:
           sed -i '/settings_info_/!s/GameNative/Y91/g' app/src/main/res/values*/strings.xml
           grep -q '<string name="app_name">Y91</string>' app/src/main/res/values/strings.xml
 
+      # Libraries packed straight into the APK have the upstream data folder compiled in. Same length, so it is
+      # swapped in place. Only paths: names of Java classes keep app.gamenative.
+      - name: Fix data paths in packed libraries
+        run: |
+          export LC_ALL=C
+          grep -rl '/app\.gamenative/' app/src/main/jniLibs app/src/main/cpp > paths.txt || true
+          cat paths.txt
+          grep -q libevshim.so paths.txt
+          xargs -d '\n' sed -i 's#/app\.gamenative/#/app.y91gamebox/#g' < paths.txt
+          rm paths.txt
+
       - name: Build bundle
         run: |
           # The secrets plugin stops without this file. No API keys are used here.
