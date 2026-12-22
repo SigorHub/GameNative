@@ -552,6 +552,7 @@ fun PluviaMain(
     // Check for updates on app start
     LaunchedEffect(Unit) {
         if (BuildConfig.MODERN_ANDROID || BuildConfig.XR_BUILD) return@LaunchedEffect
+        if (BuildConfig.APPLICATION_ID != "app.gamenative") return@LaunchedEffect // [S24] upstream APKs can't update this build
         val checkedUpdateInfo = UpdateChecker.checkForUpdate(context)
         if (checkedUpdateInfo != null) {
             val appVersionCode = BuildConfig.VERSION_CODE
