@@ -23,10 +23,21 @@ object AdaptiveFpsCapController {
     private const val METRICS_STALE_MS = 2000L
     private const val EVENT_RESTORE = "cap:disable-restore"
 
+    // [S24]
+    private const val HOT_HEADROOM = 0.95f
+    private const val COOL_HEADROOM = 0.80f
+    private const val HOT_CYCLES = 30
+    private const val COOL_CYCLES = 180
+
     private val sessionLog = JsonlSessionLog(TAG, "fpscap-")
 
     @Volatile
     private var cap = AdaptiveFpsCap()
+
+    // [S24]
+    private var hotCycles = 0
+    private var coolCycles = 0
+    private var heatLimited = false
 
     private var loopThread: Thread? = null
     private var loggedRefusedApply = false
@@ -58,6 +69,9 @@ object AdaptiveFpsCapController {
 
         cap = AdaptiveFpsCap()
         loggedRefusedApply = false
+        hotCycles = 0
+        coolCycles = 0
+        heatLimited = false
         logDirectory?.let { sessionLog.open(it, sessionStartMillis) }
 
         running = true
@@ -132,7 +146,19 @@ object AdaptiveFpsCapController {
         val clocksOpen = trimmedSteps == null || trimmedSteps == 0 || harvesting
         val clockHeadroom = trimmedSteps == null || trimmedSteps >= AdaptiveFpsCap.MIN_TRIMMED_STEPS
 
-        val change = cap.onCycle(snapshot.fps, clocksOpen, clockHeadroom) ?: return
+        // [S24] Step down at 0.95 headroom held for 30 s; allow the way back up only after 3 minutes at 0.80 or less.
+        val headroom = snapshot.thermalHeadroom
+        hotCycles = if (headroom != null && headroom >= HOT_HEADROOM) hotCycles + 1 else 0
+        coolCycles = if (headroom != null && headroom <= COOL_HEADROOM) coolCycles + 1 else 0
+        if (coolCycles >= COOL_CYCLES) heatLimited = false
+        val heatStep = if (hotCycles >= HOT_CYCLES) {
+            hotCycles = 0
+            heatLimited = true
+            cap.stepDownForHeat(HOT_CYCLES)
+        } else {
+            null
+        }
+        val change = heatStep ?: cap.onCycle(snapshot.fps, clocksOpen, clockHeadroom && !heatLimited) ?: return
 
         if (change.requiresApply && !PowerManager.applyFpsCapToEngines(change.toFps)) {
             if (!loggedRefusedApply) {

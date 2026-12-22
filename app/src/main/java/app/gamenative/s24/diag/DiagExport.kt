@@ -7,6 +7,8 @@ import android.webkit.WebView
 import app.gamenative.BuildConfig
 import app.gamenative.CrashHandler
 import app.gamenative.data.GameSource
+import app.gamenative.s24.optimize.LocalOptimize
+import app.gamenative.s24.optimize.SessionRecorder
 import app.gamenative.s24.session.S24State
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.ContainerUtils
@@ -56,6 +58,8 @@ object DiagExport {
                 zip.text("game.json", game(context, appId).toString(2))
                 zip.text("logcat.txt", CrashHandler.getAppLogs(LOGCAT_LINES))
                 wineLog(context, appId)?.let { log -> zip.file("wine.log") { copyTail(log, it) } }
+                SessionRecorder.metricsFile(context).takeIf { it.isFile }?.let { csv -> zip.file("metrics.csv") { copyTail(csv, it) } }
+                appId?.let { LocalOptimize.raw(context, it) }?.let { zip.text("optimize.json", it) }
                 // 앱이 통째로 꺼진 이유(안드로이드가 남긴 기록)
                 File(context.filesDir, "exit_info").listFiles().orEmpty().filter { it.isFile }
                     .forEach { log -> zip.file("exit_info/${log.name}") { copyTail(log, it) } }

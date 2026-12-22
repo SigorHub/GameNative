@@ -365,14 +365,6 @@ class CustomGameAppScreen : BaseAppScreen() {
     ): List<AppMenuOption> {
         val options = mutableListOf<AppMenuOption>()
 
-        // [S24]
-        options.add(
-            AppMenuOption(
-                optionType = AppOptionMenuType.S24Menu,
-                onClick = { app.gamenative.s24.ui.GameMenu.show(context, libraryItem.appId) },
-            ),
-        )
-
         // Fetch images from SteamGridDB for Custom Games
         options.add(getFetchImagesOption(context, libraryItem))
 

@@ -229,6 +229,12 @@ object PerformanceMetricsCollector {
         runCatching { PowerTelemetry.record(snapshot, cpu) }
         runCatching { SessionProcessTelemetry.tick(PowerTelemetry.currentBucket()) }
         if (sessionSampleTick) {
+            // [S24]
+            runCatching {
+                app.gamenative.s24.optimize.SessionRecorder.sample(
+                    appContext, snapshot, frameScratch, frameCount, PowerManager.frameSampleStride,
+                )
+            }
             runCatching {
                 SessionPerfSampler.tick(
                     frames = frameScratch,

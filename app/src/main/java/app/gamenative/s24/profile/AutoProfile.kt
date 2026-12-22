@@ -64,7 +64,8 @@ object AutoProfile {
             ?: return Result.Failed("게임 폴더를 읽을 수 없습니다. 폴더 위치와 저장소 권한을 확인해 주세요. (E-01)")
 
         val root = GameRoot.resolve(folder)
-        val detection = EngineDetector.detect(root)
+        val detection = Engine.fromName(S24State.manualEngine(context, appId))?.let { Detection(it, "직접 지정") }
+            ?: EngineDetector.detect(root)
         Timber.tag(TAG).i("engine=%s evidence=%s", detection.engine, detection.evidence)
 
         return try {

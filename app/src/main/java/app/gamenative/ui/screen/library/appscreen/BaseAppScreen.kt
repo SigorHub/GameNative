@@ -60,7 +60,6 @@ import app.gamenative.ui.component.dialog.ExportFilesDialog
 import app.gamenative.ui.component.dialog.ImportFilesDialog
 import app.gamenative.ui.component.dialog.LoadingDialog
 import app.gamenative.ui.component.dialog.NexusModsDialog
-import app.gamenative.ui.component.dialog.OptimizeDialog
 import app.gamenative.ui.component.dialog.SaveBackupRestoreDialog
 import app.gamenative.ui.component.dialog.dialogScrollKeys
 import app.gamenative.ui.data.AppMenuOption
@@ -205,7 +204,6 @@ abstract class BaseAppScreen {
         private val exportSavesRequests = mutableStateMapOf<String, Boolean>()
         private val importSavesRequests = mutableStateMapOf<String, Boolean>()
         private val restoreSaveBackupRequests = mutableStateMapOf<String, Boolean>()
-        private val optimizeRequests = mutableStateMapOf<String, Boolean>()
         private var saveBackupsRevision by mutableIntStateOf(0)
         private val importFilesRequests = mutableStateMapOf<String, Boolean>()
         private val exportFilesRequests = mutableStateMapOf<String, Boolean>()
@@ -271,10 +269,6 @@ abstract class BaseAppScreen {
 
         fun shouldImportSaves(appId: String): Boolean {
             return importSavesRequests[appId] == true
-        }
-
-        fun requestOptimize(appId: String) {
-            optimizeRequests[appId] = true
         }
 
         fun requestRestoreSaveBackup(appId: String) {
@@ -722,9 +716,8 @@ abstract class BaseAppScreen {
         if (isHtml5) return null
         return AppMenuOption(
             optionType = AppOptionMenuType.Optimize,
-            onClick = { requestOptimize(libraryItem.appId) },
-            // A goal can only be picked once the game has run in its container.
-            enabled = SessionReport.hasRun(context, libraryItem.appId),
+            // [S24] runs on the phone; the upstream version needs a paid server.
+            onClick = { app.gamenative.s24.optimize.LocalOptimize.show(context, libraryItem.appId) },
         )
     }
 
@@ -1393,6 +1386,14 @@ abstract class BaseAppScreen {
 
         if (isInstalled) {
             // Options only available when game is installed
+            // [S24]
+            menuOptions.add(
+                AppMenuOption(
+                    optionType = AppOptionMenuType.S24Menu,
+                    onClick = { app.gamenative.s24.ui.GameMenu.show(context, libraryItem.appId) },
+                ),
+            )
+            getOptimizeOption(context, libraryItem)?.let { menuOptions.add(it) }
             getRunContainerOption(context, libraryItem, onClickPlay)?.let { menuOptions.add(it) }
             getTestGraphicsOption(context, libraryItem, onTestGraphics)?.let { menuOptions.add(it) }
             getPlayWithDiagnosticsOption(context, libraryItem, onPlayWithDiagnostics)?.let { menuOptions.add(it) }
@@ -2299,10 +2300,6 @@ abstract class BaseAppScreen {
                 },
                 onDismiss = { clearRestoreSaveBackupRequest(appId) },
             )
-        }
-
-        if (optimizeRequests[appId] == true) {
-            OptimizeDialog(appId = appId, gameName = displayInfo.name, onDismiss = { optimizeRequests.remove(appId) })
         }
 
         if (importFilesRequested) {

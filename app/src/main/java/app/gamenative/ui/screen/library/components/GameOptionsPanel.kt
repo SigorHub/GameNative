@@ -284,7 +284,7 @@ private fun OptionItem(
     )
 
     val icon = getIconForOption(option.optionType)
-    val isPremium = option.optionType == AppOptionMenuType.Optimize || option.optionType == AppOptionMenuType.AiDebugRun
+    val isPremium = option.optionType == AppOptionMenuType.AiDebugRun // [S24] Optimize is free here
     val isDestructive = option.optionType == AppOptionMenuType.Uninstall ||
         option.optionType == AppOptionMenuType.ResetToDefaults ||
         option.optionType == AppOptionMenuType.ResetDrm

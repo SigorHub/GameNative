@@ -2688,6 +2688,7 @@ fun XServerScreen(
                             // Autostart performance driver after environment is set up
                             // [S24] 자동 조절 단계는 엔진과 화면 주사율에 따라 달라 먼저 알려 준다.
                             FpsPolicy.startSession(container.getExtra(AutoProfile.EXTRA_ENGINE), detectRefreshRateHz(context, null))
+                            if (!bootToContainer) app.gamenative.s24.optimize.SessionRecorder.begin(context, container)
                             PowerManager.autoStart(container.rootDir)
 
                             // Without the in-app X server no window maps here, so the container

@@ -2781,6 +2781,9 @@ fun preLaunchApp(
                 }
                 AutoProfile.Result.AlreadyApplied, AutoProfile.Result.NotTarget -> Unit
             }
+            runCatching { app.gamenative.s24.optimize.LocalOptimize.beforeLaunch(context, appId) }
+                .onFailure { Timber.tag("S24Optimize").e(it, "tuning not applied") }
+                .getOrNull()?.let(SnackbarManager::show)
         }
         // Open Container forces wine prep so the user can browse the wine save dirs.
         if (!bootToContainer && app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId)) {

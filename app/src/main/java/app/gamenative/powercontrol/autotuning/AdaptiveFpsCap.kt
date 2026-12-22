@@ -53,6 +53,8 @@ class AdaptiveFpsCap {
         const val RECOVERY_COMMIT_REASON = "recovery:commit"
         const val RECOVERY_REDOWN_REASON = "recovery:redown"
 
+        const val HEAT_REASON = "thermal:headroom" // [S24]
+
         const val CYCLES_BEFORE_STEP = 30
         const val HEADROOM_CYCLES_BEFORE_PROBE = 60
         const val PROBE_WATCH_CYCLES = 15
@@ -171,6 +173,9 @@ class AdaptiveFpsCap {
         return recoveryProbe(fps, clockHeadroom)
     }
 
+    /** [S24] One rung down because the phone is close to throttling; null at the bottom or for a fixed cap. */
+    fun stepDownForHeat(cycles: Int): FpsCapChange? = changeTo(rungIndex + 1, HEAT_REASON, cycles)
+
     /**
      * Records a change whose apply reached the frame limiter, and advances the recovery state
      * machine to match.
@@ -193,6 +198,7 @@ class AdaptiveFpsCap {
                 probeFailures = 0
                 backoffCycles = 0
             }
+            change.reason == HEAT_REASON -> probeWatchCycles = 0 // [S24]
             change.action == ACTION_DOWN && change.reason == TRIGGER_REASON -> {
                 probeFailures = 0
                 backoffCycles = 0

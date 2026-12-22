@@ -27,6 +27,25 @@ object S24State {
         prefs(context).edit().putString(KEY_SESSION, appId).commit()
     }
 
+    /** 지난번 실행 결과. 메뉴에 보여 준다. */
+    fun lastResult(context: Context, appId: String): String? = prefs(context).getString("result:$appId", null)
+
+    fun setLastResult(context: Context, appId: String, result: String) =
+        prefs(context).edit().putString("result:$appId", result).apply()
+
+    /** 사용자가 직접 정한 엔진 이름. null이면 자동으로 판별한다. */
+    fun manualEngine(context: Context, appId: String): String? = prefs(context).getString("engine:$appId", null)
+
+    fun setManualEngine(context: Context, appId: String, name: String?) =
+        prefs(context).edit().putString("engine:$appId", name).apply()
+
+    /** 처음 한 번만 참을 돌려준다. */
+    fun firstTime(context: Context, key: String): Boolean {
+        if (prefs(context).getBoolean("once:$key", false)) return false
+        prefs(context).edit().putBoolean("once:$key", true).apply()
+        return true
+    }
+
     /** 다음 실행부터 WebView 대신 Wine으로 돌린다. */
     fun requestWine(context: Context, appId: String) = prefs(context).edit().putBoolean(WINE_PREFIX + appId, true).apply()
 
