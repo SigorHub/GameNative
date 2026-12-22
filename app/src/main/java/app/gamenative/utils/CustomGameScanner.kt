@@ -593,6 +593,7 @@ object CustomGameScanner {
      * container.
      */
     fun migrateToInternalStorage(folderPath: String?): String? {
+        if (!PrefManager.s24AutoMigrate) return folderPath // [S24]
         if (folderPath.isNullOrBlank() || !isPrimaryEmulatedVolume(folderPath)) return folderPath
         val appDir = DownloadService.baseExternalAppDirPath
         if (appDir.isEmpty()) return folderPath
