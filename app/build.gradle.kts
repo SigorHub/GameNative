@@ -65,7 +65,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.gamenative"
+        applicationId = "app.s24ulaunch" // [S24] never change after the first install
 
         minSdk = 26
 
@@ -73,8 +73,8 @@ android {
         buildConfigField("boolean", "XR_BUILD", "false")
         buildConfigField("boolean", "MODERN_XR", "false")
 
-        versionCode = 30
-        versionName = "1.4.2"
+        versionCode = System.getenv("S24_VERSION_CODE")?.toIntOrNull() ?: 30 // [S24]
+        versionName = System.getenv("S24_VERSION_NAME")?.ifBlank { null } ?: "1.4.2" // [S24]
 
         buildConfigField("boolean", "GOLD", "false")
         fun secret(name: String) =
