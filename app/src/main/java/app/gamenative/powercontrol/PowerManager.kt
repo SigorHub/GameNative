@@ -18,6 +18,7 @@ import app.gamenative.powercontrol.metrics.MetricsSnapshot
 import app.gamenative.powercontrol.metrics.PerformanceMetricsCollector
 import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
+import app.gamenative.s24.session.FpsPolicy
 import com.winlator.container.Container
 import com.winlator.core.ProcessHelper
 import com.winlator.winhandler.WinHandler
@@ -266,13 +267,16 @@ object PowerManager {
                 NoOpPerformanceDriver()
             }
         }
-        currentProfile = driver.getDefaultProfile()
+        currentProfile = getDriverDefaultProfile()
     }
 
     /**
      * Get Driver Default Profile
      */
-    fun getDriverDefaultProfile(): PowerProfile = driver.getDefaultProfile()
+    // [S24] S24U에서는 프레임 상한 자동 조절만 켠다. 클럭 제어는 검증된 값이 없어 켜지 않는다.
+    fun getDriverDefaultProfile(): PowerProfile = driver.getDefaultProfile().let {
+        if (FpsPolicy.isS24Ultra()) it.copy(adaptiveFpsCapEnabled = true) else it
+    }
 
     /**
      * True when the active profile has in-game power control enabled.
