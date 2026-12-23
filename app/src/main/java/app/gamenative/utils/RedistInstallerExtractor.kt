@@ -214,14 +214,20 @@ object RedistInstallerExtractor {
         for (installer in installers) {
             val info = PeVersionReader.read(installer) ?: continue
             if (isNotAVcRuntime(installer.name, info)) continue
-            val family = vcFamily(info)
-                ?: if (installer.length() <= MAX_INSTALLER_BYTES) nestedFamily(installer, workDir, unpacker) else null
-            if (family == null) {
+            val direct = vcFamily(info)
+            val found = if (direct != null) {
+                setOf(direct)
+            } else if (installer.length() <= MAX_INSTALLER_BYTES) {
+                nestedFamilies(installer, workDir, unpacker)
+            } else {
+                emptySet()
+            }
+            if (found.isEmpty()) {
                 Timber.d("${installer.name} version ${info.majorVersion} is not a VC runtime")
                 continue
             }
-            Timber.i("${installer.name} is a $family installer")
-            families += family
+            Timber.i("${installer.name} provides VC runtime families: $found")
+            families += found
         }
         return families
     }
@@ -241,10 +247,11 @@ object RedistInstallerExtractor {
         return VcRedistYears.component(year)
     }
 
-    private fun nestedFamily(installer: File, workDir: File, unpacker: CabinetUnpacker): String? {
+    private fun nestedFamilies(installer: File, workDir: File, unpacker: CabinetUnpacker): Set<String> {
         workDir.deleteRecursively()
+        val found = linkedSetOf<String>()
         return try {
-            if (!workDir.mkdirs()) return null
+            if (!workDir.mkdirs()) return emptySet()
             var budget = MAX_PROBE_BYTES
             var probed = 0
             for (location in CabArchive.locateAll(installer)) {
@@ -272,11 +279,11 @@ object RedistInstallerExtractor {
                     if (isNotAVcRuntime(memberName, info)) continue
                     vcFamily(info)?.let {
                         Timber.d("${installer.name} carries $memberName, a $it installer")
-                        return it
+                        found += it
                     }
                 }
             }
-            null
+            found
         } finally {
             workDir.deleteRecursively()
         }

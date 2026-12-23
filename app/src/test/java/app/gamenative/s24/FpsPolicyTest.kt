@@ -26,7 +26,7 @@ class FpsPolicyTest {
 
     @Test
     fun otherEnginesNeverDrop() {
-        (Engine.entries - Engine.UNITY).forEach { engine ->
+        (Engine.entries - Engine.UNITY - Engine.UNREAL).forEach { engine ->
             assertEquals("$engine", listOf(60), FpsPolicy.ladder(60, engine, 120))
         }
     }

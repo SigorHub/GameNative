@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
@@ -36,12 +37,14 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,6 +71,9 @@ import androidx.compose.ui.unit.sp
 import app.gamenative.data.FavoritesManager
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
+import app.gamenative.s24.archive.ArchiveCharsetDetector
+import app.gamenative.s24.archive.GameArchiveExtractor
+import app.gamenative.s24.archive.GameArchiveInstaller
 import app.gamenative.s24.detect.Engine
 import app.gamenative.s24.diag.DiagExport
 import app.gamenative.s24.display.DisplayAutoConfig
@@ -83,6 +89,9 @@ import app.gamenative.service.epic.EpicService
 import app.gamenative.ui.screen.library.AppScreen
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.ContainerUtils
+import app.gamenative.utils.CustomGameScanner
+import app.gamenative.utils.GameMetadataManager
+import java.io.File
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import java.text.SimpleDateFormat
@@ -107,6 +116,7 @@ fun Y91GameDetailScreen(
     onPlayWithDiagnostics: () -> Unit,
     onAiDebugRun: () -> Unit,
     onBack: () -> Unit,
+    onDeleted: () -> Unit = onBack,
 ) {
     var showAdvancedUpstream by remember(item.appId) { mutableStateOf(false) }
 
@@ -147,6 +157,14 @@ fun Y91GameDetailScreen(
     var screenSize by remember(item.appId) { mutableStateOf("1560x720") }
     var lastResult by remember(item.appId) { mutableStateOf<String?>(null) }
     var lastBackupText by remember(item.appId) { mutableStateOf<String?>(null) }
+    var archiveInfoText by remember(item.appId) { mutableStateOf<String?>(null) }
+    var isManagedGame by remember(item.appId) { mutableStateOf(false) }
+    var showDeleteConfirm by remember(item.appId) { mutableStateOf(false) }
+    var isDeleting by remember(item.appId) { mutableStateOf(false) }
+    var showDisplaySheet by remember(item.appId) { mutableStateOf(false) }
+    var showOptimizeSheet by remember(item.appId) { mutableStateOf(false) }
+    var showRunnerSheet by remember(item.appId) { mutableStateOf(false) }
+    var showSaveSheet by remember(item.appId) { mutableStateOf(false) }
 
     LaunchedEffect(item.appId, refreshTick) {
         withContext(Dispatchers.IO) {
@@ -180,6 +198,20 @@ fun Y91GameDetailScreen(
                 val latestBackup = runCatching { SaveBackup.list(context, item.appId).firstOrNull() }.getOrNull()
                 lastBackupText = latestBackup?.let {
                     SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(it.lastModified()))
+                }
+                val folderPath = CustomGameScanner.getFolderPathFromAppId(item.appId)
+                val meta = folderPath?.let { GameMetadataManager.read(File(it)) }
+                isManagedGame = folderPath != null &&
+                    (CustomGameScanner.isManagedFolder(folderPath) || meta?.managedByArchive == true)
+                archiveInfoText = meta?.takeIf { it.managedByArchive || it.detectedCharset != null }?.let { m ->
+                    buildList {
+                        m.installedSizeBytes?.let { add(GameArchiveExtractor.formatMb(it)) }
+                        m.archiveFormat?.let { add(it.uppercase(Locale.ROOT)) }
+                        m.detectedCharset?.let { enc ->
+                            val label = runCatching { ArchiveCharsetDetector.DetectedEncoding.valueOf(enc).labelKo }.getOrNull()
+                            add(label ?: enc)
+                        }
+                    }.joinToString(" · ").takeIf { it.isNotEmpty() }
                 }
             } else {
                 engineLabel = when (item.gameSource) {
@@ -326,6 +358,7 @@ fun Y91GameDetailScreen(
                             screenText = "$screenSize · ${scaleMode.labelKo}",
                             lastResult = lastResult,
                             lastBackupText = lastBackupText,
+                            archiveInfoText = archiveInfoText,
                             runnerReason = runnerReason,
                         )
                     }
@@ -352,7 +385,10 @@ fun Y91GameDetailScreen(
                             screenSize = screenSize,
                             runnerLabel = runnerLabel,
                             lastBackupText = lastBackupText,
-                            onRefresh = { refreshTick++ },
+                            onOpenDisplay = { showDisplaySheet = true },
+                            onOpenOptimize = { showOptimizeSheet = true },
+                            onOpenRunner = { showRunnerSheet = true },
+                            onOpenSave = { showSaveSheet = true },
                         )
                         DetailDiagnosticsBar(
                             onClick = {
@@ -361,6 +397,12 @@ fun Y91GameDetailScreen(
                                 }
                             },
                         )
+                        if (item.gameSource == GameSource.CUSTOM_GAME) {
+                            DetailDeleteBar(
+                                isManaged = isManagedGame,
+                                onClick = { showDeleteConfirm = true },
+                            )
+                        }
                     }
                 }
             } else {
@@ -396,7 +438,10 @@ fun Y91GameDetailScreen(
                         screenSize = screenSize,
                         runnerLabel = runnerLabel,
                         lastBackupText = lastBackupText,
-                        onRefresh = { refreshTick++ },
+                        onOpenDisplay = { showDisplaySheet = true },
+                        onOpenOptimize = { showOptimizeSheet = true },
+                        onOpenRunner = { showRunnerSheet = true },
+                        onOpenSave = { showSaveSheet = true },
                     )
 
                     DetailMetadataCard(
@@ -404,6 +449,7 @@ fun Y91GameDetailScreen(
                         screenText = "$screenSize · ${scaleMode.labelKo}",
                         lastResult = lastResult,
                         lastBackupText = lastBackupText,
+                        archiveInfoText = archiveInfoText,
                         runnerReason = runnerReason,
                     )
 
@@ -415,10 +461,99 @@ fun Y91GameDetailScreen(
                         },
                     )
 
+                    if (item.gameSource == GameSource.CUSTOM_GAME) {
+                        DetailDeleteBar(
+                            isManaged = isManagedGame,
+                            onClick = { showDeleteConfirm = true },
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
+    }
+
+    if (showDisplaySheet) {
+        Y91DisplaySettingsDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { refreshTick++ },
+            onDismiss = { showDisplaySheet = false },
+        )
+    }
+
+    if (showOptimizeSheet) {
+        Y91OptimizeDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { refreshTick++ },
+            onDismiss = { showOptimizeSheet = false },
+        )
+    }
+
+    if (showRunnerSheet) {
+        Y91RunnerDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { refreshTick++ },
+            onDismiss = { showRunnerSheet = false },
+        )
+    }
+
+    if (showSaveSheet) {
+        Y91SaveManagerDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { refreshTick++ },
+            onDismiss = { showSaveSheet = false },
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!isDeleting) showDeleteConfirm = false },
+            containerColor = Y91Colors.Surface,
+            titleContentColor = Y91Colors.TextPrimary,
+            textContentColor = Y91Colors.TextSecondary,
+            title = { Text(if (isManagedGame) "게임 삭제" else "목록에서 제거", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = if (isManagedGame) {
+                        "\"${item.name}\"의 설치 파일과 실행 컨테이너를 모두 삭제합니다.\n문서/Y91/Backups에 저장된 세이브 백업은 유지됩니다."
+                    } else {
+                        "\"${item.name}\"을(를) Y91 목록과 컨테이너에서 제거합니다. 외부 폴더의 원본 파일은 삭제되지 않습니다."
+                    },
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDeleting,
+                    onClick = {
+                        isDeleting = true
+                        scope.launch {
+                            val ok = GameArchiveInstaller.uninstallCustomGame(context, item.appId)
+                            isDeleting = false
+                            showDeleteConfirm = false
+                            if (ok) {
+                                SnackbarManager.show("\"${item.name}\"을(를) 삭제했습니다.")
+                                onDeleted()
+                            } else {
+                                SnackbarManager.show("게임을 삭제하지 못했습니다.")
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (isDeleting) "삭제 중..." else "삭제", color = Y91Colors.Danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isDeleting, onClick = { showDeleteConfirm = false }) {
+                    Text("취소", color = Y91Colors.TextSecondary)
+                }
+            },
+        )
     }
 }
 
@@ -506,9 +641,11 @@ private fun DetailActionGrid(
     screenSize: String,
     runnerLabel: String,
     lastBackupText: String?,
-    onRefresh: () -> Unit,
+    onOpenDisplay: () -> Unit,
+    onOpenOptimize: () -> Unit,
+    onOpenRunner: () -> Unit,
+    onOpenSave: () -> Unit,
 ) {
-    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -519,21 +656,14 @@ private fun DetailActionGrid(
                 icon = Icons.Default.Tv,
                 title = "화면 설정",
                 subtitle = "${scaleMode.labelKo} · $screenSize",
-                onClick = {
-                    GameMenu.show(context, item.appId)
-                    onRefresh()
-                },
+                onClick = onOpenDisplay,
             )
             DetailActionTile(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Default.Speed,
                 title = "성능 최적화",
                 subtitle = "FPS · 자동 튜닝",
-                onClick = {
-                    (context as? Activity)?.let { act ->
-                        LocalOptimize.show(act, item.appId)
-                    } ?: GameMenu.show(context, item.appId)
-                },
+                onClick = onOpenOptimize,
             )
         }
         Row(
@@ -545,24 +675,20 @@ private fun DetailActionGrid(
                 icon = Icons.Default.Memory,
                 title = "실행기 · 실행 파일",
                 subtitle = runnerLabel,
-                onClick = {
-                    GameMenu.show(context, item.appId)
-                    onRefresh()
-                },
+                onClick = onOpenRunner,
             )
             DetailActionTile(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Default.Save,
                 title = "세이브",
                 subtitle = if (item.gameSource == GameSource.CUSTOM_GAME) {
-                    lastBackupText ?: "백업 · 복원"
+                    lastBackupText?.let { "$it · 가져오기" } ?: "백업 · 가져오기"
                 } else {
                     "클라우드 동기화"
                 },
                 onClick = {
                     if (item.gameSource == GameSource.CUSTOM_GAME) {
-                        GameMenu.show(context, item.appId)
-                        onRefresh()
+                        onOpenSave()
                     } else {
                         SnackbarManager.show("스팀·에픽 게임은 클라우드 세이브가 자동 동기화됩니다.")
                     }
@@ -578,6 +704,7 @@ private fun DetailMetadataCard(
     screenText: String,
     lastResult: String?,
     lastBackupText: String?,
+    archiveInfoText: String? = null,
     runnerReason: String,
 ) {
     Surface(
@@ -592,6 +719,7 @@ private fun DetailMetadataCard(
         ) {
             MetaRow("실행기", runnerLabel)
             MetaRow("화면", screenText)
+            archiveInfoText?.let { MetaRow("설치 정보", it) }
             lastResult?.let { MetaRow("지난 실행", it) }
             lastBackupText?.let { MetaRow("최근 백업", it) }
             if (runnerReason.isNotEmpty()) {
@@ -603,6 +731,59 @@ private fun DetailMetadataCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DetailDeleteBar(
+    isManaged: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = Y91Colors.Surface,
+        border = BorderStroke(1.dp, Y91Colors.Danger.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = null,
+                    tint = Y91Colors.Danger,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (isManaged) "게임 삭제 (세이브 백업 유지)" else "목록에서 제거",
+                    color = Y91Colors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "삭제",
+                color = Y91Colors.Danger,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
         }
     }
 }

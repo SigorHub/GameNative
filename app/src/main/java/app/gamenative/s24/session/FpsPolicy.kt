@@ -31,7 +31,7 @@ object FpsPolicy {
 
     /** [engine]이 null이면 자동 설정을 거치지 않은 게임(스팀 등)이다. */
     fun ladder(userCap: Int, engine: Engine?, panelHz: Int): List<Int> {
-        if (engine != null && engine != Engine.UNITY) return listOf(userCap)
+        if (engine != null && engine != Engine.UNITY && engine != Engine.UNREAL) return listOf(userCap)
         val lower = STEPS.filter { it < userCap && (it != 40 || panelHz >= 120) }
         return listOf(userCap) + lower
     }

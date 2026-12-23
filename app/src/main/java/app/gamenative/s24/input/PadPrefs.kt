@@ -2,6 +2,7 @@ package app.gamenative.s24.input
 
 import android.content.Context
 import androidx.core.content.edit
+import com.winlator.inputcontrols.Binding
 
 /** 화면 패드 설정. 켜고 끄기만 게임마다 따로 두고, 모양은 모든 게임이 함께 쓴다. */
 class PadPrefs(context: Context, private val appId: String, private val mouseGame: Boolean = false) {
@@ -53,8 +54,62 @@ class PadPrefs(context: Context, private val appId: String, private val mouseGam
         get() = if (prefs.contains("gestures:$appId")) prefs.getBoolean("gestures:$appId", false) else null
         set(value) = prefs.edit { if (value == null) remove("gestures:$appId") else putBoolean("gestures:$appId", value) }
 
+    /** 우측 상단 4번째 빠른 단축키 (기본: Space). */
+    var quickKeyName: String
+        get() = prefs.getString("quickKey:$appId", null)
+            ?: prefs.getString("quickKey", Binding.KEY_SPACE.name)
+            ?: Binding.KEY_SPACE.name
+        set(value) = prefs.edit {
+            putString("quickKey:$appId", value)
+            putString("quickKey", value)
+        }
+
+    val quickKeyBinding: Binding
+        get() = runCatching { Binding.valueOf(quickKeyName) }.getOrDefault(Binding.KEY_SPACE)
+
+    val quickKeyLabel: String
+        get() = labelForQuickKey(quickKeyBinding)
+
+    /** 드래그로 이동한 툴바 위치 (px, 음수면 기본 위치). */
+    var toolbarX: Float
+        get() = prefs.getFloat("toolbarX", -1f)
+        set(value) = prefs.edit { putFloat("toolbarX", value) }
+
+    var toolbarY: Float
+        get() = prefs.getFloat("toolbarY", -1f)
+        set(value) = prefs.edit { putFloat("toolbarY", value) }
+
+    val hasToolbarPos: Boolean
+        get() = toolbarX >= 0f && toolbarY >= 0f
+
+    fun resetToolbarPos() = prefs.edit {
+        remove("toolbarX")
+        remove("toolbarY")
+    }
+
     fun resetLook() = prefs.edit {
-        listOf("size", "opacity", "stick", "swapped", "haptic", "turbo").forEach(::remove)
+        listOf("size", "opacity", "stick", "swapped", "haptic", "turbo", "toolbarX", "toolbarY").forEach(::remove)
         remove("gestures:$appId")
+    }
+
+    companion object {
+        val QUICK_KEY_OPTIONS: List<Pair<Binding, String>> = listOf(
+            Binding.KEY_SPACE to "Space",
+            Binding.KEY_ENTER to "Enter",
+            Binding.KEY_ESC to "Esc",
+            Binding.KEY_C to "C",
+            Binding.KEY_Z to "Z",
+            Binding.KEY_X to "X",
+            Binding.KEY_E to "E",
+            Binding.KEY_F to "F",
+            Binding.KEY_Q to "Q",
+            Binding.KEY_SHIFT_L to "Shift",
+            Binding.KEY_CTRL_L to "Ctrl",
+            Binding.KEY_TAB to "Tab",
+        )
+
+        fun labelForQuickKey(binding: Binding): String =
+            QUICK_KEY_OPTIONS.firstOrNull { it.first == binding }?.second
+                ?: binding.name.removePrefix("KEY_").removeSuffix("_L")
     }
 }

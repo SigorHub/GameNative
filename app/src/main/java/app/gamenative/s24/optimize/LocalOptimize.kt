@@ -119,6 +119,43 @@ object LocalOptimize {
         Engine.fromName(ContainerUtils.getContainer(context, appId).getExtra(AutoProfile.EXTRA_ENGINE))
     }.getOrNull()
 
+    // ---- Compose UI용 상태 스냅샷 / 제어 API ----
+
+    data class Snapshot(
+        val goal: Goal?,
+        val last: SessionSummary?,
+        val log: List<String>,
+        val hasOriginal: Boolean,
+    )
+
+    fun snapshot(context: Context, appId: String): Snapshot {
+        val s = load(context, appId)
+        return Snapshot(
+            goal = s.goal,
+            last = s.last,
+            log = s.log.toList(),
+            hasOriginal = s.original != null,
+        )
+    }
+
+    fun setGoal(context: Context, appId: String, goal: Goal) {
+        val state = load(context, appId)
+        if (state.goal != goal) state.rejected.clear()
+        state.goal = goal
+        save(context, appId, state)
+    }
+
+    fun disableAndRevert(context: Context, appId: String) {
+        val state = load(context, appId)
+        state.goal = null
+        state.pending = null
+        state.next = state.original
+        state.original = null
+        state.rejected.clear()
+        state.log.clear()
+        save(context, appId, state)
+    }
+
     // ---- 화면
 
     fun show(context: Context, appId: String) {

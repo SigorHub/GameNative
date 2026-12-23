@@ -95,3 +95,4 @@
 -keep class com.github.luben.zstd.** { *; }
 -dontwarn com.github.luben.zstd.**
 -keep class com.winlator.** { *; }
+-keep class me.zhanghai.android.libarchive.** { *; }

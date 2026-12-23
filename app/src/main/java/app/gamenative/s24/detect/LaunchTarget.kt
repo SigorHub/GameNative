@@ -48,7 +48,8 @@ object LaunchTargets {
 
     /** 고른 것을 저장했으면 그 대상을, 취소했으면 null을 돌려준다. 다음 실행 때 설정을 새로 맞춘다. */
     suspend fun ask(context: Context, appId: String, folder: File, targets: List<LaunchTarget>): LaunchTarget? {
-        val label = ExePicker.pick(context, targets.map { it.label }, "무엇을 실행할까요?\n${folder.name}") ?: return null
+        val displayTitle = app.gamenative.utils.GameMetadataManager.getDisplayName(folder) ?: folder.name
+        val label = ExePicker.pick(context, targets.map { it.label }, "무엇을 실행할까요?\n$displayTitle") ?: return null
         val target = targets.first { it.label == label }
         withContext(Dispatchers.IO) {
             S24State.setPickedExe(context, appId, target.exe)

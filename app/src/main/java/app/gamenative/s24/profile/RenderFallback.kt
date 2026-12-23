@@ -14,6 +14,7 @@ object RenderFallback {
 
     private const val D3D11 = "-force-d3d11"
     private const val GLCORE = "-force-glcore"
+    private const val UE_DX11 = "-dx11"
 
     private val DXVK = Step("기본 (DXVK)", "dxvk")
     private val WINED3D = Step("호환 (WineD3D)", "wined3d")
@@ -29,12 +30,18 @@ object RenderFallback {
             WINED3D,
             Step("WineD3D + OpenGL", "wined3d", GLCORE),
         )
+        Engine.UNREAL -> listOf(
+            Step("DXVK + DirectX 11 (-dx11)", "dxvk", UE_DX11),
+            DXVK,
+            VKD3D,
+            WINED3D,
+        )
         else -> listOf(DXVK, WINED3D, DDRAW, VKD3D)
     }
 
     /** 지금 쓰는 방식의 순번. 목록에 없는 설정이면 -1. */
     fun current(data: ContainerData, engine: Engine?): Int {
-        val used = data.execArgs.split(' ').filter { it == D3D11 || it == GLCORE }.joinToString(" ")
+        val used = data.execArgs.split(' ').filter { it == D3D11 || it == GLCORE || it == UE_DX11 }.joinToString(" ")
         return steps(engine).indexOfFirst { it.dxwrapper == data.dxwrapper && it.args == used }
     }
 
@@ -53,7 +60,7 @@ object RenderFallback {
     }
 
     suspend fun use(context: Context, appId: String, data: ContainerData, step: Step): Boolean {
-        val kept = data.execArgs.split(' ').filter { it.isNotEmpty() && it != D3D11 && it != GLCORE }
+        val kept = data.execArgs.split(' ').filter { it.isNotEmpty() && it != D3D11 && it != GLCORE && it != UE_DX11 }
         val args = (kept + listOf(step.args).filter { it.isNotEmpty() }).joinToString(" ")
         return ContainerUtils.applyToContainerGated(
             context, appId, data.copy(dxwrapper = step.dxwrapper, execArgs = args), "s24_fallback",

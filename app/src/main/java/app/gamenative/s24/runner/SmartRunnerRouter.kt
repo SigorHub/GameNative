@@ -193,7 +193,7 @@ object SmartRunnerRouter {
                 )
             }
 
-            Engine.WOLF, Engine.UNITY, Engine.OTHER -> RunnerDecision(
+            Engine.WOLF, Engine.UNITY, Engine.UNREAL, Engine.OTHER -> RunnerDecision(
                 kind = RunnerKind.WINE,
                 detection = detection,
                 gameRoot = root,

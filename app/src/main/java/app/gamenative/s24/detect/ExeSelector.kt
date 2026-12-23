@@ -14,7 +14,20 @@ sealed interface ExeChoice {
 
 object ExeSelector {
     private val EXCLUDED_NAMES = setOf("notification_helper.exe", "crashpad_handler.exe", "config.exe")
-    private val EXCLUDED_PARTS = listOf("unitycrashhandler", "setup", "install", "vcredist", "vc_redist", "dxwebsetup")
+    private val EXCLUDED_PARTS = listOf(
+        "unitycrashhandler",
+        "crashreport",
+        "crashhandler",
+        "ueprereq",
+        "ue4prereq",
+        "setup",
+        "install",
+        "vcredist",
+        "vc_redist",
+        "dxwebsetup",
+        "dxsetup",
+        "dotnetfx",
+    )
 
     /** [candidates]는 [root] 기준 상대 경로이고 구분자는 `/`다. */
     fun select(engine: Engine, candidates: List<String>, root: DirectoryRef): ExeChoice {
@@ -36,11 +49,24 @@ object ExeSelector {
 
     private fun preferred(engine: Engine, usable: List<String>, root: DirectoryRef): String? = when (engine) {
         Engine.UNITY -> usable.filter { hasUnityData(it, root) }.singleOrNull()
+        Engine.UNREAL -> selectUnrealExe(usable)
         Engine.RM2K -> named(usable, "RPG_RT.exe")
         Engine.RGSS1, Engine.RGSS2, Engine.RGSS3 -> named(usable, "Game.exe")
         Engine.WOLF -> named(usable, "Game.exe") ?: named(usable, "GamePro.exe")
         Engine.MV, Engine.MZ -> named(usable, "Game.exe") ?: named(usable, "nw.exe")
         Engine.OTHER -> null
+    }
+
+    private fun selectUnrealExe(usable: List<String>): String? {
+        val shipping = usable.firstOrNull {
+            it.substringAfterLast('/').endsWith("-Win64-Shipping.exe", ignoreCase = true)
+        }
+        // Prefer the matching top-level UE4/UE5 launcher stub (keeps CWD at game root and forwards args).
+        val topLevel = usable.filter { '/' !in it }
+        if (topLevel.size == 1 && shipping != null) {
+            return topLevel.first()
+        }
+        return shipping ?: topLevel.singleOrNull()
     }
 
     private fun named(usable: List<String>, name: String): String? =

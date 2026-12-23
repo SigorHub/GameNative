@@ -260,6 +260,22 @@ fun OptimizeDialog(
     onDismiss: () -> Unit,
     gameName: String? = null,
 ) {
+    // [Y91] Always use 100% offline, unlimited on-device Y91OptimizeDialog (no cloud login or 3-game limit).
+    app.gamenative.s24.ui.Y91OptimizeDialog(
+        appId = appId,
+        gameName = gameName.orEmpty().ifBlank { appId },
+        onChanged = {},
+        onDismiss = onDismiss,
+    )
+}
+
+@Suppress("unused")
+@Composable
+private fun LegacyCloudOptimizeDialogUnused(
+    appId: String,
+    onDismiss: () -> Unit,
+    gameName: String? = null,
+) {
     val state = rememberOptimizeState(appId)
     val actions = rememberOptimizeActions(appId)
     val profile = state?.activeProfile ?: OptimizeProfile.OFF

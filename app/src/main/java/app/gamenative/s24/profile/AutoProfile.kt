@@ -4,6 +4,7 @@ import android.content.Context
 import app.gamenative.data.GameSource
 import app.gamenative.html5.fingerprint.DirectoryRef
 import app.gamenative.html5.fingerprint.JavaFileDirectoryRef
+import app.gamenative.s24.archive.ArchiveCharsetDetector
 import app.gamenative.s24.detect.Detection
 import app.gamenative.s24.detect.Engine
 import app.gamenative.s24.detect.EngineDetector
@@ -18,6 +19,8 @@ import app.gamenative.s24.runner.SmartRunnerRouter
 import app.gamenative.s24.session.S24State
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
+import app.gamenative.utils.GameMetadata
+import app.gamenative.utils.GameMetadataManager
 import com.winlator.container.Container
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -66,10 +69,19 @@ object AutoProfile {
         // 이미 적용한 게임은 사용자가 바꾼 설정을 덮어쓰지 않도록 건너뛴다.
         val applied = existing?.getExtra(EXTRA_PROFILE_VERSION).orEmpty().isNotEmpty()
         val gameFolder = CustomGameScanner.getFolderPathFromAppId(appId)?.let(::File)
+        // [Y91] Reversibly quarantine Wine-incompatible Windows hook DLLs (e.g. Special K dxgi.dll) before launch.
+        val quarantined = gameFolder?.takeIf { it.isDirectory }
+            ?.let(HookDllGuard::quarantineIncompatibleHooks)
+            .orEmpty()
         val unpacked = applied && gameFolder != null && S24State.pickedExe(context, appId) == null &&
             isUnpackedArchive(existing, gameFolder)
         if (applied && !wineRequested && !unpacked) {
-            migrate(context, appId, existing!!)
+            migrate(context, appId, existing!!, gameFolder)
+            runCatching { UnrealTuner.ensureDefaultApplied(context, appId) }
+            if (quarantined.isNotEmpty()) {
+                val names = quarantined.joinToString(", ") { it.originalName }
+                return Result.Applied("Wine 비호환 후크($names)를 자동 비활성화했습니다.")
+            }
             return Result.AlreadyApplied
         }
 
@@ -95,19 +107,38 @@ object AutoProfile {
     }
 
     /** 버전 1로 맞춘 RPG 게임에 새 기본값(터치 우선, RGSS는 Box64)만 한 번 옮긴다. 다른 설정은 그대로 둔다. */
-    private suspend fun migrate(context: Context, appId: String, container: Container) {
-        if (container.getExtra(EXTRA_PROFILE_VERSION) != "1") return
-        val engine = Engine.fromName(container.getExtra(EXTRA_ENGINE))
-        if (engine != null && !engine.isWeb && PadLogic.usesPad(engine)) {
-            val preset = PresetTable.of(engine)
-            val data = ContainerUtils.toContainerData(container)
-                .let { if (it.screenSize == "640x480") it.copy(screenSize = preset.screenSize) else it }
-                .copy(emulator = preset.emulator, touchscreenMode = preset.touchscreenMode)
-            if (!ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")) return
+    private suspend fun migrate(context: Context, appId: String, container: Container, gameFolder: File?) {
+        if (container.getExtra(EXTRA_PROFILE_VERSION) == "1") {
+            val engine = Engine.fromName(container.getExtra(EXTRA_ENGINE))
+            if (engine != null && !engine.isWeb && PadLogic.usesPad(engine)) {
+                val preset = PresetTable.of(engine)
+                val data = ContainerUtils.toContainerData(container)
+                    .let { if (it.screenSize == "640x480") it.copy(screenSize = preset.screenSize) else it }
+                    .copy(emulator = preset.emulator, touchscreenMode = preset.touchscreenMode)
+                if (!ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")) return
+            }
+            ContainerUtils.getContainer(context, appId).apply {
+                putExtra(EXTRA_PROFILE_VERSION, PROFILE_VERSION)
+                saveData()
+            }
         }
-        ContainerUtils.getContainer(context, appId).apply {
-            putExtra(EXTRA_PROFILE_VERSION, PROFILE_VERSION)
-            saveData()
+        // [Y91] Upgrade previously OTHER-classified Unreal Engine games to UNREAL preset without clobbering user settings.
+        if (container.getExtra(EXTRA_ENGINE) == Engine.OTHER.name && gameFolder != null && gameFolder.isDirectory) {
+            val root = GameRoot.resolve(gameFolder)
+            val det = EngineDetector.detect(root)
+            if (det.engine == Engine.UNREAL) {
+                val preset = PresetTable.of(Engine.UNREAL)
+                val data = ContainerUtils.toContainerData(container).let { cur ->
+                    cur.copy(envVars = PresetTable.mergeEnvVars(cur.envVars, preset.envVars))
+                }
+                ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")
+                ContainerUtils.getContainer(context, appId).apply {
+                    putExtra(EXTRA_ENGINE, Engine.UNREAL.name)
+                    putExtra(EXTRA_EVIDENCE, det.evidence)
+                    saveData()
+                }
+                Timber.tag(TAG).i("Upgraded existing container %s to UNREAL (%s)", appId, det.evidence)
+            }
         }
     }
 
@@ -130,6 +161,9 @@ object AutoProfile {
         pickExe: suspend (List<String>) -> String?,
     ): Result {
         val engine = detection.engine
+        val metadata = GameMetadataManager.read(folder)
+        val archiveLanguage = resolveArchiveLanguage(metadata)
+        val easyRpgCodepage = resolveArchiveEasyRpgCodepage(metadata)
         val prefix = if (root == folder) "" else "${root.name}/"
         val choice = (picked ?: keepExisting(existing, folder))?.let(ExeChoice::Chosen)
             ?: ExeSelector.select(engine, gameExes(root), JavaFileDirectoryRef(root)).withPrefix(prefix)
@@ -140,9 +174,9 @@ object AutoProfile {
         if (decision.kind == RunnerKind.WEBVIEW && engine.isWeb && !wineRequested) {
             // WebView는 exe를 쓰지 않으므로 정하지 못해도 묻지 않는다.
             val exe = (choice as? ExeChoice.Chosen)?.path.orEmpty()
-            val data = PresetTable.webView(ContainerUtils.toContainerData(container), engine, exe)
+            val data = PresetTable.webView(ContainerUtils.toContainerData(container), engine, exe, archiveLanguage)
             if (ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")) {
-                finish(context, appId, detection, ROUTE_WEBVIEW, decision.reason)
+                finish(context, appId, detection, ROUTE_WEBVIEW, decision.reason, easyRpgCodepage)
                 return Result.Applied(decision.reason)
             }
             Timber.tag(TAG).w("webview route rejected, falling back to wine")
@@ -151,10 +185,10 @@ object AutoProfile {
         if (decision.kind.isNativeRpgMaker) {
             // [Y91] EasyRPG / mkxp-z 전용 실행기 경로: Wine 프리셋도 폴백용으로 함께 준비해 둔다.
             val exe = (choice as? ExeChoice.Chosen)?.path.orEmpty()
-            val data = PresetTable.wine(ContainerUtils.toContainerData(container), engine, exe)
+            val data = PresetTable.wine(ContainerUtils.toContainerData(container), engine, exe, archiveLanguage)
             ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")
             val route = if (decision.kind == RunnerKind.EASYRPG) ROUTE_EASYRPG else ROUTE_MKXPZ
-            finish(context, appId, detection, route, decision.reason)
+            finish(context, appId, detection, route, decision.reason, easyRpgCodepage)
             return Result.Applied(decision.reason)
         }
 
@@ -165,11 +199,14 @@ object AutoProfile {
                 "이 폴더에서 실행 파일(.exe)을 찾지 못했습니다. 다른 폴더를 골라 주세요. (E-02)",
             )
         }
-        val data = PresetTable.wine(ContainerUtils.toContainerData(container), engine, exe)
+        val data = PresetTable.wine(ContainerUtils.toContainerData(container), engine, exe, archiveLanguage)
         if (!ContainerUtils.applyToContainerGated(context, appId, data, "s24_auto")) {
             return Result.Failed("설정을 저장하지 못했습니다. 다시 실행해 주세요. (E-03)")
         }
-        finish(context, appId, detection, ROUTE_WINE, decision.reason)
+        finish(context, appId, detection, ROUTE_WINE, decision.reason, easyRpgCodepage)
+        if (engine == Engine.UNREAL) {
+            runCatching { UnrealTuner.ensureDefaultApplied(context, appId) }
+        }
         S24State.clearWineRequest(context, appId)
         if (SelfExtractor.isArchive(File(folder, exe.replace('\\', '/')))) {
             return Result.Applied("압축 풀기 파일입니다. 다 풀리고 창이 닫히면 한 번 더 실행해 주세요. 그때부터 게임이 켜집니다.")
@@ -178,7 +215,14 @@ object AutoProfile {
     }
 
     // 중간에 실패하면 다음 실행 때 처음부터 다시 하도록 버전은 맨 끝에 한 번에 저장한다.
-    private fun finish(context: Context, appId: String, detection: Detection, route: String, reason: String = "") {
+    private fun finish(
+        context: Context,
+        appId: String,
+        detection: Detection,
+        route: String,
+        reason: String = "",
+        easyRpgCodepage: String? = null,
+    ) {
         val container = ContainerUtils.getContainer(context, appId)
         if (route == ROUTE_WINE) {
             runCatching { TouchPresets.apply(context, container, detection.engine) }
@@ -189,9 +233,34 @@ object AutoProfile {
         container.putExtra(EXTRA_ENGINE, detection.engine.name)
         container.putExtra(EXTRA_EVIDENCE, detection.evidence)
         container.putExtra(EXTRA_ROUTE, route)
+        if (!easyRpgCodepage.isNullOrEmpty() && container.getExtra("y91.easyrpgEncoding", "").isEmpty()) {
+            container.putExtra("y91.easyrpgEncoding", easyRpgCodepage)
+        }
         if (reason.isNotEmpty()) container.putExtra(EXTRA_RUNNER_REASON, reason)
         container.putExtra(EXTRA_PROFILE_VERSION, PROFILE_VERSION)
         container.saveData()
+    }
+
+    private fun resolveArchiveLanguage(metadata: GameMetadata?): String? {
+        if (metadata == null) return null
+        metadata.dominantScript?.let { scriptName ->
+            runCatching { ArchiveCharsetDetector.ScriptHint.valueOf(scriptName) }.getOrNull()?.wineLanguage?.let { return it }
+        }
+        metadata.detectedCharset?.let { encName ->
+            runCatching { ArchiveCharsetDetector.DetectedEncoding.valueOf(encName) }.getOrNull()?.wineLanguage?.let { return it }
+        }
+        return null
+    }
+
+    private fun resolveArchiveEasyRpgCodepage(metadata: GameMetadata?): String? {
+        if (metadata == null) return null
+        metadata.dominantScript?.let { scriptName ->
+            runCatching { ArchiveCharsetDetector.ScriptHint.valueOf(scriptName) }.getOrNull()?.easyRpgCodepage?.let { return it }
+        }
+        metadata.detectedCharset?.let { encName ->
+            runCatching { ArchiveCharsetDetector.DetectedEncoding.valueOf(encName) }.getOrNull()?.easyRpgCodepage?.let { return it }
+        }
+        return null
     }
 
     private fun keepExisting(existing: Container?, folder: File): String? {

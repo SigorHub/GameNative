@@ -17,6 +17,7 @@ enum class Engine(val label: String) {
     RGSS3("RPG Maker VX Ace"),
     WOLF("울프툴"),
     UNITY("유니티"),
+    UNREAL("언리얼 엔진"),
     OTHER("일반 게임"),
     ;
 
@@ -80,6 +81,7 @@ object EngineDetector {
 
         detectWolf(dir, names)?.let { return Detection(Engine.WOLF, it) }
         detectUnity(names)?.let { return Detection(Engine.UNITY, it) }
+        detectUnreal(dir, names)?.let { return Detection(Engine.UNREAL, it) }
         return Detection(Engine.OTHER, "")
     }
 
@@ -96,9 +98,31 @@ object EngineDetector {
     private fun detectUnity(names: Map<String, String>): String? {
         names["unityplayer.dll"]?.let { return it }
         names["gameassembly.dll"]?.let { return it }
+        names["monobleedingedge"]?.let { return it }
+        names["unitycrashhandler64.exe"]?.let { return it }
+        names["unitycrashhandler32.exe"]?.let { return it }
         return names.keys
             .filter { it.endsWith(".exe") }
             .firstNotNullOfOrNull { names[it.removeSuffix(".exe") + "_data"] }
+    }
+
+    private fun detectUnreal(dir: DirectoryRef, names: Map<String, String>): String? {
+        names["engine"]?.let { engineDir ->
+            val engineEntries = dir.listFiles(engineDir).map { it.lowercase(Locale.ROOT) }.toSet()
+            if ("binaries" in engineEntries) return "$engineDir/Binaries"
+            if ("extras" in engineEntries) return "$engineDir/Extras"
+        }
+        for (entry in names.values) {
+            if (entry.endsWith(".exe", ignoreCase = true) || entry.endsWith(".dll", ignoreCase = true)) continue
+            val subEntries = dir.listFiles(entry)
+            val binaries = subEntries.firstOrNull { it.equals("Binaries", ignoreCase = true) } ?: continue
+            val win64 = dir.listFiles("$entry/$binaries").firstOrNull { it.equals("Win64", ignoreCase = true) } ?: continue
+            val shipping = dir.listFiles("$entry/$binaries/$win64").firstOrNull {
+                it.endsWith("-Win64-Shipping.exe", ignoreCase = true)
+            }
+            if (shipping != null) return "$entry/$binaries/$win64/$shipping"
+        }
+        return null
     }
 
     private fun needsRtp(engine: Engine, gameIni: String): Boolean {
@@ -119,12 +143,17 @@ object EngineDetector {
     )
 }
 
-/** 압축을 풀면 `게임명/게임명/Game.exe`처럼 한 겹 더 들어간 경우가 많다. */
+/** 압축을 풀면 `게임명/게임명/Game.exe`처럼 한두 겹 더 들어간 경우가 많다. */
 object GameRoot {
     fun resolve(folder: File): File {
-        val children = folder.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
-        if (children.any { it.isFile && it.name.endsWith(".exe", ignoreCase = true) }) return folder
-        if (EngineDetector.detect(JavaFileDirectoryRef(folder)).engine != Engine.OTHER) return folder
-        return children.singleOrNull { it.isDirectory } ?: folder
+        var current = folder
+        repeat(2) {
+            val children = current.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
+            if (children.any { it.isFile && it.name.endsWith(".exe", ignoreCase = true) }) return current
+            if (EngineDetector.detect(JavaFileDirectoryRef(current)).engine != Engine.OTHER) return current
+            val singleDir = children.singleOrNull { it.isDirectory } ?: return current
+            current = singleDir
+        }
+        return current
     }
 }

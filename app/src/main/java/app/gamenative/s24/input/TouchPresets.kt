@@ -19,7 +19,7 @@ object TouchPresets {
     fun profileName(engine: Engine): String? = when (engine) {
         Engine.RM2K, Engine.RGSS1, Engine.RGSS2, Engine.RGSS3 -> RPG_4_3
         Engine.WOLF -> RPG_16_9
-        Engine.MV, Engine.MZ, Engine.UNITY, Engine.OTHER -> null
+        Engine.MV, Engine.MZ, Engine.UNITY, Engine.UNREAL, Engine.OTHER -> null
     }
 
     /** 게임별 사본이 만들어지므로 위치를 바꿔도 다른 게임에는 영향이 없다. */

@@ -434,23 +434,26 @@ object CustomGameScanner {
 
         val candidates = mutableListOf<String>()
 
-        folder.listFiles { f ->
-            f.isFile && f.name.endsWith(".exe", ignoreCase = true) &&
-                !f.name.startsWith("unins", ignoreCase = true)
-        }?.forEach { f ->
-            candidates.add(f.name)
-        }
-
-        val subDirs = folder.listFiles { f -> f.isDirectory } ?: emptyArray()
-        for (sd in subDirs) {
-            sd.listFiles { f ->
-                f.isFile && f.name.endsWith(".exe", ignoreCase = true) &&
-                    !f.name.startsWith("unins", ignoreCase = true)
-            }?.forEach { f ->
-                val rel = sd.name + "/" + f.name
-                candidates.add(rel)
+        // [Y91] Walk up to depth 3 so Unreal (Binaries/Win64/*.exe) and nested Unity builds are found too.
+        fun collectExes(dir: File, prefix: String, depth: Int) {
+            if (depth > 3) return
+            val files = dir.listFiles() ?: return
+            for (f in files) {
+                if (f.isFile && f.name.endsWith(".exe", ignoreCase = true) && !f.name.startsWith("unins", ignoreCase = true)) {
+                    candidates.add(if (prefix.isEmpty()) f.name else "$prefix/${f.name}")
+                }
+            }
+            if (depth < 3) {
+                for (sd in files) {
+                    if (!sd.isDirectory || sd.name.startsWith(".")) continue
+                    val lower = sd.name.lowercase()
+                    if (lower.endsWith("_data") || lower == "monobleedingedge" || lower == "il2cpp_data" || lower == "www") continue
+                    val nextPrefix = if (prefix.isEmpty()) sd.name else "$prefix/${sd.name}"
+                    collectExes(sd, nextPrefix, depth + 1)
+                }
             }
         }
+        collectExes(folder, "", 0)
 
         // Keep only unique items
         val unique = candidates.distinct()
@@ -474,23 +477,26 @@ object CustomGameScanner {
 
         val candidates = mutableListOf<String>()
 
-        folder.listFiles { f ->
-            f.isFile && f.name.endsWith(".exe", ignoreCase = true) &&
-                !f.name.startsWith("unins", ignoreCase = true)
-        }?.forEach { f ->
-            candidates.add(f.name)
-        }
-
-        val subDirs = folder.listFiles { f -> f.isDirectory } ?: emptyArray()
-        for (sd in subDirs) {
-            sd.listFiles { f ->
-                f.isFile && f.name.endsWith(".exe", ignoreCase = true) &&
-                    !f.name.startsWith("unins", ignoreCase = true)
-            }?.forEach { f ->
-                val rel = sd.name + "/" + f.name
-                candidates.add(rel)
+        // [Y91] Walk up to depth 3 so Unreal (Binaries/Win64/*.exe) and nested Unity builds are found too.
+        fun collectExes(dir: File, prefix: String, depth: Int) {
+            if (depth > 3) return
+            val files = dir.listFiles() ?: return
+            for (f in files) {
+                if (f.isFile && f.name.endsWith(".exe", ignoreCase = true) && !f.name.startsWith("unins", ignoreCase = true)) {
+                    candidates.add(if (prefix.isEmpty()) f.name else "$prefix/${f.name}")
+                }
+            }
+            if (depth < 3) {
+                for (sd in files) {
+                    if (!sd.isDirectory || sd.name.startsWith(".")) continue
+                    val lower = sd.name.lowercase()
+                    if (lower.endsWith("_data") || lower == "monobleedingedge" || lower == "il2cpp_data" || lower == "www") continue
+                    val nextPrefix = if (prefix.isEmpty()) sd.name else "$prefix/${sd.name}"
+                    collectExes(sd, nextPrefix, depth + 1)
+                }
             }
         }
+        collectExes(folder, "", 0)
 
         return candidates.distinct()
     }
@@ -658,7 +664,7 @@ object CustomGameScanner {
         val folders = LinkedHashSet<String>()
         folders.addAll(PrefManager.customGameManualFolders)
         for (root in scanRootPaths) {
-            File(root).listFiles { f -> f.isDirectory }?.forEach { folders.add(it.absolutePath) }
+            File(root).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.forEach { folders.add(it.absolutePath) }
         }
         return folders
     }
@@ -751,10 +757,12 @@ object CustomGameScanner {
 
         handleCustomGameDetection(folder, appId, idPart)
 
+        val displayName = GameMetadataManager.read(folder)?.displayName?.takeIf { it.isNotBlank() } ?: folder.name
+
         return LibraryItem(
             index = 0,
             appId = appId,
-            name = folder.name,
+            name = displayName,
             iconHash = "",
             isShared = false,
             gameSource = GameSource.CUSTOM_GAME,

@@ -54,7 +54,7 @@ class PresetTest {
     fun everyLanguageMapsToItsLocale() {
         Engine.entries.forEach { engine ->
             val locale = ContainerUtils.mapLanguageToLocale(PresetTable.of(engine).language)
-            val expected = if (engine == Engine.UNITY || engine == Engine.OTHER) "ko_KR.utf8" else "ja_JP.utf8"
+            val expected = if (engine == Engine.UNITY || engine == Engine.UNREAL || engine == Engine.OTHER) "ko_KR.utf8" else "ja_JP.utf8"
             assertEquals("$engine", expected, locale)
         }
     }

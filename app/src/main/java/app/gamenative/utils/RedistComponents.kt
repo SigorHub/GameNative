@@ -157,9 +157,49 @@ object RedistComponents {
         }
         if (plan.installers.isNotEmpty()) return plan
         val unreal = RedistInstallerExtractor.unrealLayoutInstallers(gameDir)
-        if (unreal.isEmpty()) return plan
-        Timber.i("No store redist metadata, using Unreal redistributables: $unreal")
-        return plan.copy(installers = unreal)
+        if (unreal.isNotEmpty()) {
+            Timber.i("No store redist metadata, using Unreal redistributables: $unreal")
+            return plan.copy(
+                components = plan.components + unrealComponentsFor(unreal),
+                installers = unreal,
+            )
+        }
+        if (source == GameSource.CUSTOM_GAME && plan.components.isEmpty() && looksLikeUnrealEngine(gameDir)) {
+            Timber.i("Unreal Engine layout detected without Engine/Extras/Redist; enabling vcrun2022/direct3d/xaudio")
+            return plan.copy(components = setOf("vcrun2022", "direct3d", "xaudio"))
+        }
+        return plan
+    }
+
+    private fun unrealComponentsFor(installers: List<File>): Set<String> {
+        val result = linkedSetOf<String>()
+        for (installer in installers) {
+            val lower = installer.name.lowercase()
+            when {
+                "prereqsetup" in lower -> {
+                    result += "vcrun2022"
+                    result += "direct3d"
+                    result += "xaudio"
+                }
+                "vc_redist" in lower || "vcredist" in lower -> {
+                    result += "vcrun2022"
+                }
+            }
+        }
+        return result
+    }
+
+    private fun looksLikeUnrealEngine(gameDir: File): Boolean {
+        val engineDir = RedistPaths.child(gameDir, "Engine")?.takeIf { it.isDirectory }
+        if (engineDir != null && RedistPaths.child(engineDir, "Binaries")?.isDirectory == true) {
+            return true
+        }
+        return gameDir.listFiles().orEmpty()
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .any { sub ->
+                val win64 = RedistPaths.resolve(sub, "Binaries/Win64")?.takeIf { it.isDirectory } ?: return@any false
+                win64.listFiles().orEmpty().any { it.isFile && it.name.endsWith("-Win64-Shipping.exe", ignoreCase = true) }
+            }
     }
 
     private fun gogPlan(gameDir: File): RedistPlan {

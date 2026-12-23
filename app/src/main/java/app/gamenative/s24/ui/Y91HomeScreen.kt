@@ -5,7 +5,9 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,8 +64,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +97,7 @@ import app.gamenative.ui.screen.auth.EpicOAuthActivity
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.PlatformOAuthHandlers
+import app.gamenative.utils.SteamUtils
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import java.io.File
@@ -137,6 +142,12 @@ fun Y91HomeScreen(
     var selectedItem by remember { mutableStateOf<LibraryItem?>(null) }
     var activeFilter by remember { mutableStateOf(Y91FilterTab.ALL) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var quickMenuTarget by remember { mutableStateOf<LibraryItem?>(null) }
+    var displaySheetItem by remember { mutableStateOf<LibraryItem?>(null) }
+    var optimizeSheetItem by remember { mutableStateOf<LibraryItem?>(null) }
+    var runnerSheetItem by remember { mutableStateOf<LibraryItem?>(null) }
+    var saveSheetItem by remember { mutableStateOf<LibraryItem?>(null) }
+    val haptic = LocalHapticFeedback.current
 
     // Keep detail view inline so back returns immediately to preserved grid scroll position
     selectedItem?.let { item ->
@@ -146,6 +157,12 @@ fun Y91HomeScreen(
             onTestGraphics = { onTestGraphics(item.appId) },
             onPlayWithDiagnostics = { onPlayWithDiagnostics(item.appId) },
             onAiDebugRun = { onAiDebugRun(item.appId) },
+            onDeleted = {
+                selectedItem = null
+                CustomGameScanner.invalidateCache()
+                CustomGameScanner.invalidateScanCache()
+                libraryViewModel.onRefresh()
+            },
             onBack = { selectedItem = null },
         )
         return
@@ -201,7 +218,29 @@ fun Y91HomeScreen(
         onFailure = { msg -> SnackbarManager.show(msg) },
     )
 
+    // [Y91 v0.4.2] Archive-first game installer (primary action on `+ 추가`)
+    val openArchiveInstaller = rememberY91ArchiveInstaller(
+        onPickLegacyFolder = { folderPicker.launchPicker() },
+        onInstallCompleted = {
+            CustomGameScanner.invalidateCache()
+            CustomGameScanner.invalidateScanCache()
+            libraryViewModel.onRefresh()
+        },
+        onPlayInstalled = { appId ->
+            onClickPlay(appId, false)
+        },
+    )
+
     fun selectFilter(tab: Y91FilterTab) {
+        // [Y91] On-demand login when user taps Steam or Epic tab while not signed in
+        if (tab == Y91FilterTab.STEAM && !SteamService.isLoggedIn && !SteamUtils.hasStoredCredentials()) {
+            onGoOnline()
+            return
+        }
+        if (tab == Y91FilterTab.EPIC && !EpicService.hasStoredCredentials(context)) {
+            epicOAuthLauncher.launch(Intent(context, EpicOAuthActivity::class.java))
+            return
+        }
         activeFilter = tab
         val wantsInstalled = (tab == Y91FilterTab.INSTALLED)
         val hasInstalled = libState.appInfoSortType.contains(AppFilter.INSTALLED)
@@ -284,7 +323,7 @@ fun Y91HomeScreen(
                         compact = false,
                         onClick = onDownloadsClick,
                     )
-                    Y91AddGameButton(compact = false, onClick = { folderPicker.launchPicker() })
+                    Y91AddGameButton(compact = false, onClick = openArchiveInstaller)
                     Y91IconAction(
                         icon = Icons.Default.Person,
                         contentDescription = "계정",
@@ -323,7 +362,7 @@ fun Y91HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Y91AddGameButton(compact = true, onClick = { folderPicker.launchPicker() })
+                            Y91AddGameButton(compact = true, onClick = openArchiveInstaller)
                             Y91DownloadsButton(
                                 activeCount = activeDownloads.size,
                                 progressPct = downloadProgressPct,
@@ -385,6 +424,10 @@ fun Y91HomeScreen(
                             compact = !isWide,
                             onPlayNow = { onClickPlay(heroItem.appId, false) },
                             onOpenDetail = { selectedItem = heroItem },
+                            onLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                quickMenuTarget = heroItem
+                            },
                         )
                     }
                 }
@@ -458,7 +501,7 @@ fun Y91HomeScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    text = "상단 [ + 추가 ] 버튼으로 PC 게임 폴더를 추가하거나 스팀·에픽 계정에 로그인해 보세요.",
+                                    text = "상단 [ + 추가 ] 버튼으로 압축파일(zip·7z·rar 등)을 바로 설치하거나 스팀·에픽 계정에 로그인해 보세요.",
                                     color = Y91Colors.TextSecondary,
                                     fontSize = 12.sp,
                                 )
@@ -475,10 +518,69 @@ fun Y91HomeScreen(
                     Y91GameCard(
                         item = item,
                         onClick = { selectedItem = item },
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            quickMenuTarget = item
+                        },
                     )
                 }
             }
         }
+    }
+
+    // Long-press quick action menu & Theme A setting sheets from Home
+    quickMenuTarget?.let { item ->
+        Y91GameQuickActionDialog(
+            item = item,
+            onPlay = { onClickPlay(item.appId, false) },
+            onOpenDetail = { selectedItem = item },
+            onOpenDisplay = { displaySheetItem = item },
+            onOpenOptimize = { optimizeSheetItem = item },
+            onOpenRunner = { runnerSheetItem = item },
+            onOpenSave = { saveSheetItem = item },
+            onDeleted = {
+                CustomGameScanner.invalidateCache()
+                CustomGameScanner.invalidateScanCache()
+                libraryViewModel.onRefresh()
+            },
+            onDismiss = { quickMenuTarget = null },
+        )
+    }
+
+    displaySheetItem?.let { item ->
+        Y91DisplaySettingsDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { libraryViewModel.onRefresh() },
+            onDismiss = { displaySheetItem = null },
+        )
+    }
+
+    optimizeSheetItem?.let { item ->
+        Y91OptimizeDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { libraryViewModel.onRefresh() },
+            onDismiss = { optimizeSheetItem = null },
+        )
+    }
+
+    runnerSheetItem?.let { item ->
+        Y91RunnerDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { libraryViewModel.onRefresh() },
+            onDismiss = { runnerSheetItem = null },
+        )
+    }
+
+    saveSheetItem?.let { item ->
+        Y91SaveManagerDialog(
+            appId = item.appId,
+            gameName = item.name,
+            onChanged = { libraryViewModel.onRefresh() },
+            onDismiss = { saveSheetItem = null },
+        )
     }
 
     // Compact Steam / Epic Account Dialog
@@ -792,22 +894,28 @@ private fun Y91RefreshAction(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Y91HeroContinueBanner(
     item: LibraryItem,
     compact: Boolean,
     onPlayNow: () -> Unit,
     onOpenDetail: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val artUrl = item.heroImageUrl.ifEmpty { item.headerImageUrl.ifEmpty { item.capsuleImageUrl } }
     Surface(
-        onClick = onOpenDetail,
         shape = RoundedCornerShape(14.dp),
         color = Y91Colors.Surface,
         border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (compact) 114.dp else 100.dp),
+            .height(if (compact) 114.dp else 100.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(
+                onClick = onOpenDetail,
+                onLongClick = onLongPress,
+            ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (artUrl.isNotEmpty()) {
@@ -939,18 +1047,25 @@ private fun Y91HeroContinueBanner(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Y91GameCard(
     item: LibraryItem,
     onClick: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val coverUrl = item.capsuleImageUrl.ifEmpty { item.headerImageUrl.ifEmpty { item.heroImageUrl } }
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         color = Y91Colors.Surface,
         border = BorderStroke(1.dp, Y91Colors.SurfaceBorder),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+            ),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(

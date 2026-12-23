@@ -1,31 +1,36 @@
 package app.gamenative.utils
 
 import java.io.File
-import timber.log.Timber
 import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * Data class representing the metadata stored in a .gamenative file.
  * This metadata is used for all game sources (Custom Games, Steam, etc.).
+ *
+ * [Y91 v0.4.2] Extended with optional archive-install metadata (displayName in UTF-8 NFC,
+ * detectedCharset, dominantScript, archiveFormat, sourceArchiveName, installedSizeBytes,
+ * managedByArchive) while remaining 100% backwards-compatible with existing .gamenative files.
  */
 data class GameMetadata(
     val appId: Int,
     val steamgriddbFetched: Boolean = false,
-    val releaseDate: Long? = null
+    val releaseDate: Long? = null,
+    val displayName: String? = null,
+    val detectedCharset: String? = null,
+    val dominantScript: String? = null,
+    val archiveFormat: String? = null,
+    val sourceArchiveName: String? = null,
+    val installedSizeBytes: Long? = null,
+    val managedByArchive: Boolean = false,
 )
 
 /**
  * Utility for reading and writing game metadata to/from .gamenative files.
- * Consolidates all game metadata (appId, SteamGridDB fetch status, release date) into a single JSON file.
- * Works for all game sources (Custom Games, Steam, and future sources).
  */
 object GameMetadataManager {
     private const val FILE_NAME = ".gamenative"
 
-    /**
-     * Reads metadata from the .gamenative file in the given folder.
-     * Returns null if the file doesn't exist or is invalid.
-     */
     fun read(folder: File): GameMetadata? {
         val gamenativeFile = File(folder, FILE_NAME)
         if (!gamenativeFile.exists() || !gamenativeFile.isFile) {
@@ -33,42 +38,33 @@ object GameMetadataManager {
         }
 
         return try {
-            val content = gamenativeFile.readText().trim()
+            val content = gamenativeFile.readText(Charsets.UTF_8).trim()
             if (content.isEmpty()) {
                 return null
             }
-            
-            // Try to parse as JSON
+
             try {
                 val json = JSONObject(content)
-                
-                // Handle legacy format: if it's just a number, treat it as appId only
-                if (json.length() == 1 && json.has("appId")) {
-                    val appId = json.optInt("appId", -1)
-                    if (appId > 0) {
-                        return GameMetadata(appId = appId)
-                    }
-                }
-                
-                // Parse full metadata
                 val appId = json.optInt("appId", -1)
                 if (appId <= 0) {
                     return null
                 }
-                
-                val steamgriddbFetched = json.optBoolean("steamgriddbFetched", false)
-                val releaseDate = json.optLong("releaseDate", -1).takeIf { it > 0 }
-                
+
                 GameMetadata(
                     appId = appId,
-                    steamgriddbFetched = steamgriddbFetched,
-                    releaseDate = releaseDate
+                    steamgriddbFetched = json.optBoolean("steamgriddbFetched", false),
+                    releaseDate = json.optLong("releaseDate", -1).takeIf { it > 0 },
+                    displayName = json.optString("displayName", "").takeIf { it.isNotBlank() },
+                    detectedCharset = json.optString("detectedCharset", "").takeIf { it.isNotBlank() },
+                    dominantScript = json.optString("dominantScript", "").takeIf { it.isNotBlank() },
+                    archiveFormat = json.optString("archiveFormat", "").takeIf { it.isNotBlank() },
+                    sourceArchiveName = json.optString("sourceArchiveName", "").takeIf { it.isNotBlank() },
+                    installedSizeBytes = json.optLong("installedSizeBytes", -1).takeIf { it > 0 },
+                    managedByArchive = json.optBoolean("managedByArchive", false),
                 )
-            } catch (e: Exception) {
-                // If not JSON, try parsing as plain integer (legacy format)
+            } catch (_: Exception) {
                 val appId = content.toIntOrNull()?.takeIf { it > 0 }
                 if (appId != null) {
-                    // Migrate legacy format to new format
                     val metadata = GameMetadata(appId = appId)
                     write(folder, metadata)
                     return metadata
@@ -81,84 +77,87 @@ object GameMetadataManager {
         }
     }
 
-    /**
-     * Writes metadata to the .gamenative file in the given folder.
-     * Merges with existing metadata if the file already exists.
-     */
     fun write(folder: File, metadata: GameMetadata) {
         val gamenativeFile = File(folder, FILE_NAME)
         try {
-            // Read existing metadata to merge
             val existing = read(folder)
-            val merged = existing?.let { existingMetadata ->
+            val merged = existing?.let { prev ->
                 GameMetadata(
-                    appId = metadata.appId, // appId always takes precedence
-                    steamgriddbFetched = metadata.steamgriddbFetched || existingMetadata.steamgriddbFetched,
-                    releaseDate = metadata.releaseDate ?: existingMetadata.releaseDate
+                    appId = metadata.appId,
+                    steamgriddbFetched = metadata.steamgriddbFetched || prev.steamgriddbFetched,
+                    releaseDate = metadata.releaseDate ?: prev.releaseDate,
+                    displayName = metadata.displayName ?: prev.displayName,
+                    detectedCharset = metadata.detectedCharset ?: prev.detectedCharset,
+                    dominantScript = metadata.dominantScript ?: prev.dominantScript,
+                    archiveFormat = metadata.archiveFormat ?: prev.archiveFormat,
+                    sourceArchiveName = metadata.sourceArchiveName ?: prev.sourceArchiveName,
+                    installedSizeBytes = metadata.installedSizeBytes ?: prev.installedSizeBytes,
+                    managedByArchive = metadata.managedByArchive || prev.managedByArchive,
                 )
             } ?: metadata
-            
+
             val json = JSONObject().apply {
                 put("appId", merged.appId)
-                if (merged.steamgriddbFetched) {
-                    put("steamgriddbFetched", true)
-                }
-                if (merged.releaseDate != null) {
-                    put("releaseDate", merged.releaseDate)
-                }
+                if (merged.steamgriddbFetched) put("steamgriddbFetched", true)
+                merged.releaseDate?.let { put("releaseDate", it) }
+                merged.displayName?.let { put("displayName", it) }
+                merged.detectedCharset?.let { put("detectedCharset", it) }
+                merged.dominantScript?.let { put("dominantScript", it) }
+                merged.archiveFormat?.let { put("archiveFormat", it) }
+                merged.sourceArchiveName?.let { put("sourceArchiveName", it) }
+                merged.installedSizeBytes?.let { put("installedSizeBytes", it) }
+                if (merged.managedByArchive) put("managedByArchive", true)
             }
-            
-            gamenativeFile.writeText(json.toString())
-            Timber.tag("GameMetadataManager").d("Wrote metadata to ${gamenativeFile.absolutePath}: appId=${merged.appId}, fetched=${merged.steamgriddbFetched}, releaseDate=${merged.releaseDate}")
+
+            gamenativeFile.writeText(json.toString(), Charsets.UTF_8)
+            Timber.tag("GameMetadataManager").d(
+                "Wrote metadata to ${gamenativeFile.absolutePath}: appId=${merged.appId}, name=${merged.displayName}, charset=${merged.detectedCharset}",
+            )
         } catch (e: Exception) {
             Timber.tag("GameMetadataManager").w(e, "Failed to write .gamenative file: ${gamenativeFile.absolutePath}")
         }
     }
 
-    /**
-     * Updates specific fields in the metadata without overwriting others.
-     * If appId is not provided and no existing metadata exists, the update will fail.
-     * For new metadata, use write() instead.
-     */
-    fun update(folder: File, appId: Int? = null, steamgriddbFetched: Boolean? = null, releaseDate: Long? = null) {
+    fun update(
+        folder: File,
+        appId: Int? = null,
+        steamgriddbFetched: Boolean? = null,
+        releaseDate: Long? = null,
+        displayName: String? = null,
+        detectedCharset: String? = null,
+        dominantScript: String? = null,
+        archiveFormat: String? = null,
+        sourceArchiveName: String? = null,
+        installedSizeBytes: Long? = null,
+        managedByArchive: Boolean? = null,
+    ) {
         val existing = read(folder)
         val finalAppId = appId ?: existing?.appId
         if (finalAppId == null) {
             Timber.tag("GameMetadataManager").w("Cannot update metadata: no appId provided and no existing metadata found for ${folder.absolutePath}")
             return
         }
-        
+
         val updated = GameMetadata(
-            appId = finalAppId
-        ).let { base ->
-            base.copy(
-                steamgriddbFetched = steamgriddbFetched ?: existing?.steamgriddbFetched ?: false,
-                releaseDate = releaseDate ?: existing?.releaseDate
-            )
-        }
+            appId = finalAppId,
+            steamgriddbFetched = steamgriddbFetched ?: existing?.steamgriddbFetched ?: false,
+            releaseDate = releaseDate ?: existing?.releaseDate,
+            displayName = displayName ?: existing?.displayName,
+            detectedCharset = detectedCharset ?: existing?.detectedCharset,
+            dominantScript = dominantScript ?: existing?.dominantScript,
+            archiveFormat = archiveFormat ?: existing?.archiveFormat,
+            sourceArchiveName = sourceArchiveName ?: existing?.sourceArchiveName,
+            installedSizeBytes = installedSizeBytes ?: existing?.installedSizeBytes,
+            managedByArchive = managedByArchive ?: existing?.managedByArchive ?: false,
+        )
         write(folder, updated)
     }
 
-    /**
-     * Gets the appId from metadata.
-     * Returns null if the metadata doesn't exist or doesn't contain a valid appId.
-     */
-    fun getAppId(folder: File): Int? {
-        return read(folder)?.appId
-    }
+    fun getAppId(folder: File): Int? = read(folder)?.appId
 
-    /**
-     * Checks if SteamGridDB images have been fetched for this game.
-     */
-    fun isSteamGridDBFetched(folder: File): Boolean {
-        return read(folder)?.steamgriddbFetched ?: false
-    }
+    fun isSteamGridDBFetched(folder: File): Boolean = read(folder)?.steamgriddbFetched ?: false
 
-    /**
-     * Gets the release date from metadata.
-     */
-    fun getReleaseDate(folder: File): Long? {
-        return read(folder)?.releaseDate
-    }
+    fun getReleaseDate(folder: File): Long? = read(folder)?.releaseDate
+
+    fun getDisplayName(folder: File): String? = read(folder)?.displayName
 }
-

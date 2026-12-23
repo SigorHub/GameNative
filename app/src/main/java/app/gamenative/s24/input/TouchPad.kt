@@ -88,7 +88,18 @@ class TouchPad(
         }
         val left = if (prefs.swapped) Gravity.END else Gravity.START
         val right = if (prefs.swapped) Gravity.START else Gravity.END
-        add(toolbar(), Gravity.TOP or right, WRAP, WRAP, marginV = 6)
+        val barView = toolbar()
+        if (prefs.hasToolbarPos) {
+            add(barView, Gravity.TOP or Gravity.START, WRAP, WRAP, marginV = 0, marginH = 0)
+            barView.post {
+                val maxX = (root.width - barView.width).coerceAtLeast(0).toFloat()
+                val maxY = (root.height - barView.height).coerceAtLeast(0).toFloat()
+                barView.x = prefs.toolbarX.coerceIn(0f, maxX)
+                barView.y = prefs.toolbarY.coerceIn(0f, maxY)
+            }
+        } else {
+            add(barView, Gravity.TOP or right, WRAP, WRAP, marginV = 6)
+        }
         if (prefs.collapsed) return
         add(DirectionView(activity), Gravity.BOTTOM or left, scaled(148), scaled(148), marginV = 18)
         add(ActionView(activity), Gravity.BOTTOM or right, scaled(158), scaled(158), marginV = 10)
@@ -103,11 +114,123 @@ class TouchPad(
         views += view
     }
 
-    // ---- 오른쪽 위 세로 버튼과 펼침 ----
+    // ---- 오른쪽 위 세로 버튼과 펼침 (드래그 이동 + 4번째 커스텀 단축키 지원) ----
 
-    private fun toolbar(): View = row().apply {
+    @SuppressLint("ClickableViewAccessibility")
+    private fun toolbar(): View {
+        val container = row()
         val bar = column()
-        fun tool(label: String, active: Boolean = false, onClick: () -> Unit) = bar.addView(chip(label, 32, width = 46, active = active, onClick = onClick))
+        val dragSlop = dp(10).toFloat()
+
+        fun attachDragOrClick(btn: TextView, onTap: () -> Unit) {
+            var downRawX = 0f
+            var downRawY = 0f
+            var startX = 0f
+            var startY = 0f
+            var dragged = false
+            btn.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = container.x
+                        startY = container.y
+                        dragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - downRawX
+                        val dy = event.rawY - downRawY
+                        if (!dragged && hypot(dx.toDouble(), dy.toDouble()) >= dragSlop) {
+                            dragged = true
+                        }
+                        if (dragged) {
+                            val maxX = (root.width - container.width).coerceAtLeast(0).toFloat()
+                            val maxY = (root.height - container.height).coerceAtLeast(0).toFloat()
+                            container.x = (startX + dx).coerceIn(0f, maxX)
+                            container.y = (startY + dy).coerceIn(0f, maxY)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (dragged) {
+                            prefs.toolbarX = container.x
+                            prefs.toolbarY = container.y
+                        } else {
+                            tick(v)
+                            onTap()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
+        }
+
+        fun attachDragOrKey(btn: TextView, key: Binding) {
+            var downRawX = 0f
+            var downRawY = 0f
+            var startX = 0f
+            var startY = 0f
+            var dragged = false
+            var keyDown = false
+            btn.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = container.x
+                        startY = container.y
+                        dragged = false
+                        keyDown = true
+                        keys.press(key)
+                        tick(v)
+                        paintChip(btn, true)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - downRawX
+                        val dy = event.rawY - downRawY
+                        if (!dragged && hypot(dx.toDouble(), dy.toDouble()) >= dragSlop) {
+                            dragged = true
+                            if (keyDown) {
+                                keyDown = false
+                                paintChip(btn, false)
+                                keys.release(key)
+                            }
+                        }
+                        if (dragged) {
+                            val maxX = (root.width - container.width).coerceAtLeast(0).toFloat()
+                            val maxY = (root.height - container.height).coerceAtLeast(0).toFloat()
+                            container.x = (startX + dx).coerceIn(0f, maxX)
+                            container.y = (startY + dy).coerceIn(0f, maxY)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (dragged) {
+                            prefs.toolbarX = container.x
+                            prefs.toolbarY = container.y
+                        }
+                        if (keyDown) {
+                            keyDown = false
+                            paintChip(btn, false)
+                            keys.release(key)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+
+        fun tool(label: String, active: Boolean = false, onClick: () -> Unit) {
+            val btn = chip(label, 32, width = 48, active = active)
+            attachDragOrClick(btn, onClick)
+            bar.addView(btn)
+        }
+
         tool("☰") { openMenu() }
         if (gestures || mouse != null) tool(if (rightClick) "우클릭" else "좌클릭", active = rightClick) { rightClick = !rightClick; rebuild() }
         if (prefs.collapsed) {
@@ -117,10 +240,16 @@ class TouchPad(
             tool("⚙", active = settingsOpen) { settingsOpen = !settingsOpen; rebuild() }
             tool("숨김") { prefs.collapsed = true; settingsOpen = false; rebuild() }
         }
+        // [Y91] 4th customizable quick shortcut button (default: Space) — tap/hold to send key, drag to move bar
+        val quickBtn = chip(prefs.quickKeyLabel, 32, width = 48, active = false)
+        attachDragOrKey(quickBtn, prefs.quickKeyBinding)
+        bar.addView(quickBtn)
+
         val panel = if (prefs.extraKeys && !prefs.collapsed) extraKeys() else null
-        if (panel != null && !prefs.swapped) addView(panel)
-        addView(bar)
-        if (panel != null && prefs.swapped) addView(panel)
+        if (panel != null && !prefs.swapped) container.addView(panel)
+        container.addView(bar)
+        if (panel != null && prefs.swapped) container.addView(panel)
+        return container
     }
 
     private fun extraKeys(): View = column().apply {
@@ -174,6 +303,19 @@ class TouchPad(
         toggle("왼손잡이 (좌우 바꾸기)", prefs.swapped) { prefs.swapped = it }
         toggle("확인 버튼 연타", prefs.turbo) { prefs.turbo = it }
         toggle("누를 때 진동", prefs.haptic) { prefs.haptic = it }
+        list.addView(
+            settingRow("빠른 단축키 (${prefs.quickKeyLabel})").apply {
+                addView(
+                    chip("바꾸기", 38, width = 66, active = true) {
+                        val opts = PadPrefs.QUICK_KEY_OPTIONS
+                        val cur = opts.indexOfFirst { it.first == prefs.quickKeyBinding }.coerceAtLeast(0)
+                        val next = opts[(cur + 1) % opts.size]
+                        prefs.quickKeyName = next.first.name
+                        rebuild()
+                    },
+                )
+            },
+        )
         list.addView(
             settingRow("").apply {
                 addView(chip("처음대로", 38) { prefs.resetLook(); rebuild() })

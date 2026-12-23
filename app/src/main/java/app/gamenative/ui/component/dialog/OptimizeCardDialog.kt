@@ -75,13 +75,13 @@ import app.gamenative.ui.theme.PluviaTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** Shows the waiting Optimize card once the user is back on the library or game screen. */
+/**
+ * [Y91] Upstream cloud Optimize paywall / sign-in card is permanently disabled.
+ * Y91 uses 100% free, unlimited, offline on-device LocalOptimize instead.
+ */
 @Composable
 fun OptimizeCardHost(gameRunning: Boolean, blocked: Boolean) {
-    val request by OptimizeController.cardRequest.collectAsState()
-    val current = request ?: return
-    if (gameRunning || blocked) return
-    OptimizeCardDialog(current)
+    // Intentionally disabled in Y91 (no server login or 3-game trial limit).
 }
 
 /** The diagnosis; [afterMin] is how long the session ran before frames started dropping, when it did. */

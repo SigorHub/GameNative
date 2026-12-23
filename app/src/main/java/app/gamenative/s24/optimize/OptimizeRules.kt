@@ -53,7 +53,7 @@ object OptimizeRules {
     private val SCREENS_19_5_9 = listOf(2340 to 1080, 1950 to 900, 1560 to 720, 1170 to 540)
 
     /** 구형 2D 엔진은 FPS를 낮추면 게임 자체가 느려질 수 있어 건드리지 않는다. null은 스팀 같은 스토어 게임이다. */
-    private fun canChangeFps(engine: Engine?) = engine == null || engine == Engine.UNITY
+    private fun canChangeFps(engine: Engine?) = engine == null || engine == Engine.UNITY || engine == Engine.UNREAL
 
     fun isHot(goal: Goal, s: SessionSummary): Boolean {
         val margin = if (goal == Goal.COOL) 3f else 0f

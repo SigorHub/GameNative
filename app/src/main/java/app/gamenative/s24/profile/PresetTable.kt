@@ -32,7 +32,21 @@ object PresetTable {
     private val WOLF = Preset("1280x720", "dxvk", JAPANESE, fpsCap = 60, touchscreenMode = true)
     private val UNITY = Preset(
         Container.DEFAULT_SCREEN_SIZE_19_5_9, "dxvk", KOREAN, fpsCap = 30, touchscreenMode = true,
-        envVars = mapOf("DXVK_CONFIG" to "dxvk.numCompilerThreads=3"),
+        envVars = mapOf(
+            "DXVK_CONFIG" to "dxvk.numCompilerThreads=3",
+            "DXVK_STATE_CACHE" to "1",
+            "WINE_LARGE_ADDRESS_AWARE" to "1",
+        ),
+    )
+    private val UNREAL = Preset(
+        Container.DEFAULT_SCREEN_SIZE_19_5_9, "dxvk", KOREAN, fpsCap = 60, touchscreenMode = true,
+        envVars = mapOf(
+            "DXVK_CONFIG" to "dxvk.numCompilerThreads=4",
+            "DXVK_ASYNC" to "1",
+            "DXVK_STATE_CACHE" to "1",
+            "WINE_LARGE_ADDRESS_AWARE" to "1",
+        ),
+        execArgs = "-dx11",
     )
     private val OTHER = Preset(Container.DEFAULT_SCREEN_SIZE_19_5_9, "dxvk", KOREAN, fpsCap = 60, touchscreenMode = true)
 
@@ -41,6 +55,7 @@ object PresetTable {
         Engine.RGSS1, Engine.RGSS2, Engine.RGSS3 -> RGSS
         Engine.WOLF -> WOLF
         Engine.UNITY -> UNITY
+        Engine.UNREAL -> UNREAL
         Engine.OTHER -> OTHER
         // Wine으로 돌릴 때만 쓴다. NW.js는 GPU 합성을 켜면 Wine에서 검은 화면만 나온다.
         Engine.MV, Engine.MZ -> OTHER.copy(language = JAPANESE, execArgs = "--disable-gpu")
@@ -49,8 +64,19 @@ object PresetTable {
     /** 실행 인자를 따로 정하지 않은 게임에 붙일 인자. 이미 등록해 둔 게임도 이것을 쓴다. */
     fun launchArgs(engine: Engine?): String = engine?.let { of(it).execArgs }.orEmpty()
 
-    fun wine(base: ContainerData, engine: Engine, exe: String): ContainerData {
+    fun wine(
+        base: ContainerData,
+        engine: Engine,
+        exe: String,
+        languageOverride: String? = null,
+    ): ContainerData {
         val preset = of(engine)
+        val effectiveLanguage = languageOverride?.takeIf { it.isNotBlank() } ?: preset.language
+        val utf8Locale = localeForLanguage(effectiveLanguage)
+        val envAdditions = preset.envVars + mapOf(
+            "LANG" to utf8Locale,
+            "LC_ALL" to utf8Locale,
+        )
         val fromWeb = base.containerVariant.equals(Container.CONTAINER_VARIANT_HTML5, ignoreCase = true)
         return base.copy(
             // Container.DEFAULT_VARIANT는 기기를 확인하기 전에 굳은 값일 수 있다. arm64ec Wine은 glibc에서 켜지지 않는다.
@@ -58,20 +84,33 @@ object PresetTable {
             executablePath = exe,
             screenSize = preset.screenSize,
             dxwrapper = preset.dxwrapper,
-            language = preset.language,
+            language = effectiveLanguage,
             emulator = preset.emulator,
             suspendPolicy = Container.SUSPEND_POLICY_AUTO,
             touchscreenMode = preset.touchscreenMode,
-            envVars = mergeEnvVars(base.envVars, preset.envVars),
+            envVars = mergeEnvVars(base.envVars, envAdditions),
         )
     }
 
-    fun webView(base: ContainerData, engine: Engine, exe: String): ContainerData = base.copy(
+    fun webView(
+        base: ContainerData,
+        engine: Engine,
+        exe: String,
+        languageOverride: String? = null,
+    ): ContainerData = base.copy(
         containerVariant = Container.CONTAINER_VARIANT_HTML5,
         executablePath = exe,
-        language = of(engine).language,
+        language = languageOverride?.takeIf { it.isNotBlank() } ?: of(engine).language,
         suspendPolicy = Container.SUSPEND_POLICY_AUTO,
     )
+
+    private fun localeForLanguage(language: String): String = when (language.lowercase()) {
+        "koreana", "korean" -> "ko_KR.UTF-8"
+        "japanese" -> "ja_JP.UTF-8"
+        "schinese" -> "zh_CN.UTF-8"
+        "tchinese" -> "zh_TW.UTF-8"
+        else -> "en_US.UTF-8"
+    }
 
     /** 기존 값 뒤에 더한다. 이미 있는 이름은 사용자가 정한 것이므로 건드리지 않는다. */
     fun mergeEnvVars(existing: String, additions: Map<String, String>): String {

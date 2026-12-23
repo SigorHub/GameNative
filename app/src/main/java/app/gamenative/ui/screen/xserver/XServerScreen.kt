@@ -5899,9 +5899,8 @@ private fun finishExit(
     )
     val optimizeContext = (frameRating?.context ?: PluviaApp.xServerView?.context)?.applicationContext
     val judging = CoroutineScope(Dispatchers.IO).launch {
-        val run = SessionReport.recordRun(container, exitProperties)
-        val judged = OptimizeCards.withCard(exitProperties, OptimizeController.afterExit(optimizeContext, appId, container, exitProperties))
-        if (run != null && judged !== exitProperties) SessionReport.rewriteRun(run, judged)
+        // [Y91] Only record local session stats; never trigger upstream cloud Optimize login/paywall cards.
+        SessionReport.recordRun(container, exitProperties)
     }
     (frameRating?.context ?: PluviaApp.xServerView?.context)?.let { ctx -> runCatching { AppExitRecorder.markSessionEnd(ctx) } }
     runCatching { windowActivity.stop() }

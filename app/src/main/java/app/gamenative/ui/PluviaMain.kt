@@ -2165,17 +2165,12 @@ fun PluviaMain(
                 }
             }
 
+            // [Y91] Always enter the Home library directly on launch; Steam/Epic login opens on demand from Home.
             val startDestination = rememberSaveable {
-                when {
-                    SteamService.isLoggedIn -> PluviaScreen.Home.route + "?offline=false"
-                    // skip login screen if any service has stored credentials
-                    SteamUtils.hasStoredCredentials() ||
-                        GOGService.hasStoredCredentials(context) ||
-                        EpicService.hasStoredCredentials(context) ||
-                        AmazonService.hasStoredCredentials(context) ||
-                        StoreGames.anySignedIn(context) ->
-                        PluviaScreen.Home.route + "?offline=true"
-                    else -> PluviaScreen.LoginUser.route
+                if (SteamService.isLoggedIn) {
+                    PluviaScreen.Home.route + "?offline=false"
+                } else {
+                    PluviaScreen.Home.route + "?offline=true"
                 }
             }
 
@@ -2246,7 +2241,7 @@ fun PluviaMain(
                                     message = context.getString(R.string.main_recent_crash_message),
                                     confirmBtnText = context.getString(R.string.ok),
                                 )
-                            } else if (Membership.canPitch() &&
+                            } else if (false && Membership.canPitch() &&
                                 PrefManager.hasAttemptedGameLaunch &&
                                 !MainViewModel.gamePlayedThisSession &&
                                 System.currentTimeMillis() - PrefManager.lastLaunchPitchTime >= LAUNCH_PITCH_COOLDOWN_MS
@@ -2779,7 +2774,10 @@ fun preLaunchApp(
             if (nativeDecision != null && nativeDecision.kind.isNativeRpgMaker) {
                 val activity = context as? Activity
                 val gameTitle = CustomGameScanner.getFolderPathFromAppId(appId)
-                    ?.let { java.io.File(it).name }
+                    ?.let { path ->
+                        val dir = java.io.File(path)
+                        app.gamenative.utils.GameMetadataManager.getDisplayName(dir) ?: dir.name
+                    }
                     ?: appId
                 if (activity != null && app.gamenative.s24.runner.SmartRunnerRouter.launchIfNative(activity, appId, gameTitle, nativeDecision)) {
                     setLoadingDialogVisible(false)

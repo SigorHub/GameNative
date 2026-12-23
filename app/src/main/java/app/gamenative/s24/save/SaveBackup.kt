@@ -1,12 +1,16 @@
 package app.gamenative.s24.save
 
 import android.content.Context
+import android.net.Uri
 import android.os.Environment
+import android.provider.OpenableColumns
+import androidx.documentfile.provider.DocumentFile
 import app.gamenative.BuildConfig
 import app.gamenative.PluviaApp
 import app.gamenative.data.GameSource
 import app.gamenative.optimize.EngineHint
 import app.gamenative.s24.detect.Engine
+import app.gamenative.s24.detect.EngineDetector
 import app.gamenative.s24.detect.GameRoot
 import app.gamenative.s24.profile.AutoProfile
 import app.gamenative.utils.ContainerUtils
@@ -20,6 +24,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -55,6 +60,17 @@ object SaveBackup {
         data object NoSaves : Result
         data class Failed(val message: String) : Result
     }
+
+    sealed interface ImportResult {
+        data class Imported(val fileCount: Int, val targetDescription: String) : ImportResult
+        data class Failed(val message: String) : ImportResult
+    }
+
+    data class SaveTargetInfo(
+        val primaryDir: File,
+        val mirrorDirs: List<File>,
+        val displayPath: String,
+    )
 
     private class Target(
         val name: String,
@@ -114,6 +130,303 @@ object SaveBackup {
             staging.deleteRecursively()
         }
     }
+
+    /** Returns a human-readable destination path for importing external save files for [appId]. */
+    fun describeSaveTarget(context: Context, appId: String): String? =
+        resolveSaveTarget(context, appId)?.displayPath
+
+    /**
+     * Imports external game save files (e.g. Unreal Engine `.sav`, RPG Maker `.rpgsave`/`.rvdata2`/`.lsd`,
+     * Unity save files, or a `.zip` save pack) into the game's actual save directory.
+     * Existing saves are automatically backed up first (`before-import-*.zip`).
+     */
+    suspend fun importFromUris(
+        context: Context,
+        appId: String,
+        uris: List<Uri>,
+    ): ImportResult = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext ImportResult.Failed("가져올 세이브 파일을 선택해 주세요.")
+        if (PluviaApp.xEnvironment != null || PluviaApp.activeWebView != null) {
+            return@withContext ImportResult.Failed("게임을 먼저 종료한 뒤 세이브를 가져와 주세요.")
+        }
+        mutex.withLock {
+            try {
+                val targetInfo = resolveSaveTarget(context, appId, createContainerIfMissing = true)
+                    ?: return@withContext ImportResult.Failed("게임의 세이브 폴더 위치를 찾지 못했습니다.")
+                autoBackupBeforeImport(context, appId)
+
+                val allDirs = listOf(targetInfo.primaryDir) + targetInfo.mirrorDirs
+                allDirs.forEach { it.mkdirs() }
+
+                var importedCount = 0
+                for (uri in uris) {
+                    val name = queryDisplayName(context, uri)
+                    if (name.endsWith(".zip", ignoreCase = true)) {
+                        importedCount += extractSaveZip(context, uri, allDirs)
+                    } else {
+                        val safeName = sanitizeSingleFileName(name)
+                        if (safeName.isEmpty()) continue
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IOException("파일을 읽을 수 없습니다: $name")
+                        if (bytes.size.toLong() > MAX_FILE_BYTES) {
+                            throw IOException("세이브 파일이 너무 큽니다 (최대 64MB): $name")
+                        }
+                        allDirs.forEach { dir ->
+                            val out = File(dir, safeName)
+                            out.parentFile?.mkdirs()
+                            out.writeBytes(bytes)
+                        }
+                        importedCount++
+                    }
+                }
+                if (importedCount == 0) {
+                    ImportResult.Failed("가져올 수 있는 세이브 파일이 없습니다.")
+                } else {
+                    Timber.tag(TAG).i("Imported %d save file(s) for %s -> %s", importedCount, appId, targetInfo.displayPath)
+                    ImportResult.Imported(importedCount, targetInfo.displayPath)
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Failed to import save files for %s", appId)
+                ImportResult.Failed("세이브 가져오기 실패: ${e.message ?: "알 수 없는 오류"}")
+            }
+        }
+    }
+
+    /**
+     * Imports an entire external save folder (including subfolders such as UE4 EasyMultiSave slot folders)
+     * via SAF `OpenDocumentTree` into the game's actual save directory.
+     */
+    suspend fun importFromTreeUri(
+        context: Context,
+        appId: String,
+        treeUri: Uri,
+    ): ImportResult = withContext(Dispatchers.IO) {
+        if (PluviaApp.xEnvironment != null || PluviaApp.activeWebView != null) {
+            return@withContext ImportResult.Failed("게임을 먼저 종료한 뒤 세이브를 가져와 주세요.")
+        }
+        mutex.withLock {
+            try {
+                val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
+                    ?: return@withContext ImportResult.Failed("선택한 폴더를 열 수 없습니다.")
+                val targetInfo = resolveSaveTarget(context, appId, createContainerIfMissing = true)
+                    ?: return@withContext ImportResult.Failed("게임의 세이브 폴더 위치를 찾지 못했습니다.")
+                autoBackupBeforeImport(context, appId)
+
+                val allDirs = listOf(targetInfo.primaryDir) + targetInfo.mirrorDirs
+                allDirs.forEach { it.mkdirs() }
+
+                val filesToCopy = mutableListOf<Pair<String, DocumentFile>>()
+                collectDocumentFiles(rootDoc, "", filesToCopy)
+                if (filesToCopy.isEmpty()) {
+                    return@withContext ImportResult.Failed("선택한 폴더에 세이브 파일이 없습니다.")
+                }
+
+                // If user picked a parent folder containing `Saved/SaveGames/...`, strip the wrapper prefix
+                val normalized = filesToCopy.mapNotNull { (rel, doc) ->
+                    val clean = normalizeImportedRelativePath(rel)
+                    if (clean.isEmpty()) null else clean to doc
+                }
+                var importedCount = 0
+                for ((relPath, doc) in normalized) {
+                    val bytes = context.contentResolver.openInputStream(doc.uri)?.use { it.readBytes() } ?: continue
+                    if (bytes.size.toLong() > MAX_FILE_BYTES) continue
+                    allDirs.forEach { dir ->
+                        val out = inside(dir, relPath)
+                        out.parentFile?.mkdirs()
+                        out.writeBytes(bytes)
+                    }
+                    importedCount++
+                }
+                if (importedCount == 0) {
+                    ImportResult.Failed("가져올 수 있는 세이브 파일이 없습니다.")
+                } else {
+                    Timber.tag(TAG).i("Imported %d save file(s) from folder for %s -> %s", importedCount, appId, targetInfo.displayPath)
+                    ImportResult.Imported(importedCount, targetInfo.displayPath)
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Failed to import save folder for %s", appId)
+                ImportResult.Failed("세이브 폴더 가져오기 실패: ${e.message ?: "알 수 없는 오류"}")
+            }
+        }
+    }
+
+    private fun autoBackupBeforeImport(context: Context, appId: String) {
+        val target = resolve(context, appId) ?: return
+        runCatching { write(target, "before-import-${timestamp()}.zip", skipIfSame = false) }
+            .onFailure { Timber.tag(TAG).w(it, "Pre-import auto backup skipped") }
+    }
+
+    private fun resolveSaveTarget(
+        context: Context,
+        appId: String,
+        createContainerIfMissing: Boolean = false,
+    ): SaveTargetInfo? {
+        val folder = CustomGameScanner.getFolderPathFromAppId(appId)?.let(::File)?.takeIf { it.isDirectory }
+            ?: return null
+        val root = GameRoot.resolve(folder)
+        val container = when {
+            ContainerUtils.hasContainer(context, appId) -> ContainerUtils.getContainer(context, appId)
+            createContainerIfMissing -> ContainerUtils.getOrCreateContainer(context, appId)
+            else -> null
+        }
+        val engine = Engine.fromName(container?.getExtra(AutoProfile.EXTRA_ENGINE))
+            ?: EngineDetector.detect(root).engine
+        val userDir = container?.rootDir?.let { File(it, ".wine/drive_c/users/xuser") }
+
+        return when (engine) {
+            Engine.UNREAL -> {
+                val projectName = detectUnrealProjectName(root)
+                val appDataSave = userDir?.let { File(it, "AppData/Local/$projectName/Saved/SaveGames") }
+                val portableSave = File(root, "$projectName/Saved/SaveGames")
+                if (appDataSave != null) {
+                    val mirrors = if (File(root, projectName).isDirectory) listOf(portableSave) else emptyList()
+                    SaveTargetInfo(
+                        primaryDir = appDataSave,
+                        mirrorDirs = mirrors,
+                        displayPath = "AppData/Local/$projectName/Saved/SaveGames",
+                    )
+                } else {
+                    SaveTargetInfo(
+                        primaryDir = portableSave,
+                        mirrorDirs = emptyList(),
+                        displayPath = "$projectName/Saved/SaveGames",
+                    )
+                }
+            }
+            Engine.MZ -> SaveTargetInfo(File(root, "save"), emptyList(), "게임폴더/save")
+            Engine.MV -> SaveTargetInfo(File(root, "www/save"), emptyList(), "게임폴더/www/save")
+            Engine.RM2K, Engine.RGSS1, Engine.RGSS2, Engine.RGSS3 ->
+                SaveTargetInfo(root, emptyList(), "게임폴더 루트")
+            Engine.WOLF -> {
+                val existing = root.listFiles().orEmpty().firstOrNull { it.isDirectory && it.name.equals("Save", ignoreCase = true) }
+                SaveTargetInfo(existing ?: File(root, "Save"), emptyList(), "게임폴더/Save")
+            }
+            Engine.UNITY -> {
+                val meta = EngineHint.unityMeta(root)
+                val company = meta?.company
+                val product = meta?.product
+                if (userDir != null && company != null && product != null) {
+                    SaveTargetInfo(
+                        File(userDir, "AppData/LocalLow/$company/$product"),
+                        emptyList(),
+                        "AppData/LocalLow/$company/$product",
+                    )
+                } else if (userDir != null) {
+                    SaveTargetInfo(File(userDir, "AppData/LocalLow"), emptyList(), "AppData/LocalLow")
+                } else {
+                    SaveTargetInfo(File(root, "Save"), emptyList(), "게임폴더/Save")
+                }
+            }
+            Engine.OTHER -> {
+                val existingSaveDir = root.listFiles().orEmpty()
+                    .firstOrNull { it.isDirectory && it.name.lowercase(Locale.ROOT) in SAVE_DIRS }
+                if (existingSaveDir != null) {
+                    SaveTargetInfo(existingSaveDir, emptyList(), "게임폴더/${existingSaveDir.name}")
+                } else if (userDir != null) {
+                    SaveTargetInfo(File(userDir, "AppData/Local/${root.name}"), emptyList(), "AppData/Local/${root.name}")
+                } else {
+                    SaveTargetInfo(File(root, "Save"), emptyList(), "게임폴더/Save")
+                }
+            }
+        }
+    }
+
+    internal fun detectUnrealProjectName(root: File): String {
+        val candidates = root.listFiles().orEmpty()
+            .filter { it.isDirectory && !it.name.equals("Engine", ignoreCase = true) && !it.name.startsWith(".") }
+        // Priority 1: folder containing Binaries/Win64/*-Win64-Shipping.exe or Content/Paks
+        candidates.firstOrNull { sub ->
+            File(sub, "Binaries/Win64").isDirectory || File(sub, "Content/Paks").isDirectory
+        }?.let { return it.name }
+        // Priority 2: top-level .exe stem
+        root.listFiles().orEmpty()
+            .firstOrNull { it.isFile && it.name.endsWith(".exe", ignoreCase = true) && !it.name.contains("prereq", true) }
+            ?.let { return it.nameWithoutExtension }
+        return root.name
+    }
+
+    private fun extractSaveZip(context: Context, uri: Uri, targetDirs: List<File>): Int {
+        var count = 0
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IOException("ZIP 파일을 열 수 없습니다.")
+        ZipInputStream(input.buffered()).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                if (entry.isDirectory) {
+                    zis.closeEntry()
+                    continue
+                }
+                val rel = normalizeImportedRelativePath(entry.name)
+                if (rel.isEmpty() || rel.endsWith(".DS_Store") || rel.startsWith("__MACOSX/")) {
+                    zis.closeEntry()
+                    continue
+                }
+                val data = zis.readBytes()
+                if (data.size.toLong() <= MAX_FILE_BYTES) {
+                    targetDirs.forEach { dir ->
+                        val out = inside(dir, rel)
+                        out.parentFile?.mkdirs()
+                        out.writeBytes(data)
+                    }
+                    count++
+                }
+                zis.closeEntry()
+            }
+        }
+        return count
+    }
+
+    /**
+     * Strips leading wrapper directories like `SampleUEGame/Saved/SaveGames/` or `SaveGames/`
+     * so imported ZIPs or folders land directly in the target save directory while preserving
+     * inner slot subdirectories (e.g. `Slot1/Player.sav`).
+     */
+    internal fun normalizeImportedRelativePath(raw: String): String {
+        val cleaned = raw.replace('\\', '/').trimStart('/')
+        val segments = cleaned.split('/').filter { it.isNotEmpty() && it != "." }
+        if (segments.isEmpty() || ".." in segments) return ""
+        val lower = segments.map { it.lowercase(Locale.ROOT) }
+        val saveGamesIdx = lower.indexOf("savegames")
+        val trimmed = when {
+            saveGamesIdx >= 0 && saveGamesIdx + 1 < segments.size -> segments.drop(saveGamesIdx + 1)
+            lower.firstOrNull() in setOf("save", "saves", "savedata") && segments.size > 1 -> segments.drop(1)
+            else -> segments
+        }
+        return trimmed.joinToString("/")
+    }
+
+    private fun collectDocumentFiles(dir: DocumentFile, prefix: String, out: MutableList<Pair<String, DocumentFile>>) {
+        for (child in dir.listFiles()) {
+            val name = child.name ?: continue
+            if (name.startsWith(".")) continue
+            val rel = if (prefix.isEmpty()) name else "$prefix/$name"
+            if (child.isDirectory) {
+                collectDocumentFiles(child, rel, out)
+            } else if (child.isFile) {
+                out += rel to child
+            }
+        }
+    }
+
+    private fun queryDisplayName(context: Context, uri: Uri): String {
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val value = c.getString(idx)
+                        if (!value.isNullOrBlank()) return value
+                    }
+                }
+            }
+        }
+        return DocumentFile.fromSingleUri(context, uri)?.name
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "save.dat"
+    }
+
+    private fun sanitizeSingleFileName(name: String): String =
+        name.replace('\\', '/').substringAfterLast('/').trim().takeUnless { it == "." || it == ".." }.orEmpty()
 
     private suspend fun guarded(failure: String, block: suspend () -> Result): Result = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -192,6 +505,15 @@ object SaveBackup {
                 } else {
                     add(target.userDir, File(target.userDir, "AppData/LocalLow"), PREFIX)
                 }
+            }
+            Engine.UNREAL -> {
+                add(target.userDir, File(target.userDir, "AppData/Local"), PREFIX)
+                root.listFiles().orEmpty()
+                    .filter { it.isDirectory && !it.name.equals("Engine", ignoreCase = true) }
+                    .forEach { sub ->
+                        val saveGames = File(sub, "Saved/SaveGames")
+                        if (saveGames.isDirectory) add(root, saveGames, GAME)
+                    }
             }
             Engine.OTHER -> {
                 addUserDirs()
